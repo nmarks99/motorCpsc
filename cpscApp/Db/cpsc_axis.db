@@ -35,7 +35,6 @@ record(ao, "$(P)$(M):MovingDeadband") {
     field(EGU, "nm")
 }
 
-
 # ################
 # Open loop motion
 # ################
@@ -78,13 +77,37 @@ record(calcout, "$(P)$(M):calc_open_loop_move") {
 record(printf, "$(P)$(M):open_loop_move_cmd") {
     field(DESC, "Builds the move cmd string")
     field(INP0, {calc: {expr:"A+1", args:[{const: $(ADDR)}]}})
-    field(INP1, "$(P)$(M):open_loop_dir.VAL")
-    field(INP2, "$(P)$(M):Frequency.VAL")
-    field(INP3, "$(P)$(M):StepSize.VAL")
-    field(INP4, "$(P)$(M):OpenLoopSteps.VAL")
-    field(INP5, "$(P)CPSC:Temperature.VAL")
+    field(INP1, "$(P)$(M):open_loop_dir")
+    field(INP2, "$(P)$(M):Frequency")
+    field(INP3, "$(P)$(M):StepSize")
+    field(INP4, "$(P)$(M):OpenLoopSteps")
+    field(INP5, "$(P)CPSC:Temperature")
     field(INP6, "{const: '$(STAGE)'}")
-    field(INP7, "$(P)$(M):DriveFactor.VAL")
+    field(INP7, "$(P)$(M):DriveFactor")
     field(FMT, "MOV %d %d %d %d %d %d %s %.1f")
     field(OUT, "$(P)asyn_$(PORT).AOUT PP")
+}
+
+
+#########################
+# External Analog control
+#########################
+record(bo, "$(P)$(M):ExtDir") {
+    field(ZNAM, "NEG")
+    field(ONAM, "POS")
+    field(VAL, 1)
+}
+
+record(printf, "$(P)$(M):ExtEnable") {
+    field(DESC, "Enabled external analog input")
+    field(INP0, {calc: {expr:"A+1", args:[{const: $(ADDR)}]}})
+    field(INP1, "$(P)$(M):ExtDir")
+    field(INP2, "$(P)$(M):Frequency")
+    field(INP3, "$(P)$(M):StepSize")
+    field(INP4, "$(P)CPSC:Temperature")
+    field(INP5, "{const: '$(STAGE)'}")
+    field(INP6, "$(P)$(M):DriveFactor")
+    field(FMT, "EXT %d %d %d %d %d %s %.1f")
+    field(OUT, "$(P)asyn_$(PORT).AOUT PP")
+    field(FLNK, "")
 }

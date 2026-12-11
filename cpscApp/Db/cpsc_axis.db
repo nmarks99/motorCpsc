@@ -37,14 +37,37 @@ record(longout, "$(P)$(M):MovingDeadband") {
 
 record(longout, "$(P)$(M):CourseThreshold") {
     field(DTYP, "asynInt32")
+    field(VAL, 10000)
+    field(PINI, "YES")
     field(OUT, "@asyn($(PORT),$(ADDR),$(TIMEOUT=1))COURSE_THRESH")
     field(EGU, "nm")
 }
 
 record(longout, "$(P)$(M):FineThreshold") {
     field(DTYP, "asynInt32")
+    field(VAL, 1000)
+    field(PINI, "YES")
     field(OUT, "@asyn($(PORT),$(ADDR),$(TIMEOUT=1))FINE_THRESH")
     field(EGU, "nm")
+}
+
+record(longout, "$(P)$(M):MaxSteps") {
+    field(DTYP, "asynInt32")
+    field(VAL, 500)
+    field(DRVL, 1)
+    field(DRVH, 50000)
+    field(PINI, "YES")
+    field(OUT, "@asyn($(PORT),$(ADDR),$(TIMEOUT=1))MAX_STEPS")
+    field(EGU, "Steps")
+}
+
+record(ao, "$(P)$(M):MoveTimeout") {
+    field(DTYP, "asynFloat64")
+    field(VAL, 30.0)
+    field(DRVL, 0.0)
+    field(PINI, "YES")
+    field(OUT, "@asyn($(PORT),$(ADDR),$(TIMEOUT=1))MOVE_TIMEOUT")
+    field(EGU, "s")
 }
 
 

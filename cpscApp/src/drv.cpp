@@ -36,6 +36,8 @@ CpscMotorController::CpscMotorController(const char* portName, const char* CpscM
     createParam("MOVING_DEADBAND", asynParamInt32, &movingDeadbandId_);
     createParam("COURSE_THRESH", asynParamInt32, &courseThreshId_);
     createParam("FINE_THRESH", asynParamInt32, &fineThreshId_);
+    createParam("MAX_STEPS", asynParamInt32, &maxStepsId_);
+    createParam("MOVE_TIMEOUT", asynParamFloat64, &moveTimeoutId_);
 
     if (numAxes > 6 || numAxes <= 0) {
         asynPrint(this->pasynUserSelf, ASYN_TRACE_ERROR, "numAxes must be between 1-6 (Requested %d)\n", numAxes);
@@ -196,6 +198,11 @@ CpscMotorAxis::CpscMotorAxis(CpscMotorController* pC, int axisNo, int drive_slot
 
     setIntegerParam(pC_->motorStatusHasEncoder_, 1);
     setIntegerParam(pC_->motorStatusGainSupport_, 1);
+    setDoubleParam(pC_->motorPGain_, DEFAULT_PID_KP);
+    setDoubleParam(pC_->motorIGain_, DEFAULT_PID_KI);
+    setDoubleParam(pC_->motorDGain_, DEFAULT_PID_KD);
+    setIntegerParam(pC_->maxStepsId_, DEFAULT_MAX_STEPS);
+    setDoubleParam(pC_->moveTimeoutId_, DEFAULT_MOVE_TIMEOUT);
 
     callParamCallbacks();
 }
@@ -224,12 +231,17 @@ asynStatus CpscMotorAxis::move(double position, int relative, double min_velocit
     pC_->getDoubleParam(axisNo_, pC_->driveFactorId_, &move_params_.df);
 
     printf("CpscMotorAxis::move()\n");
-    printf("Target(nm): %d\n", move_params_.target);
+    printf("Target(nm): %ld\n", move_params_.target);
     printf("Temp: %d\n", move_params_.temp);
     printf("Freq: %d\n", move_params_.freq);
     printf("Step size: %d\n", move_params_.rss);
     printf("Drive factor: %lf\n\n", move_params_.df);
 
+    pid_state_ = PidState{};
+    pid_state_.move_start_time = std::chrono::steady_clock::now();
+    pid_state_.last_update_time = pid_state_.move_start_time;
+
+    setIntegerParam(pC_->motorStatusProblem_, 0);
     move_state_ = MoveState::Course;
 
     return asynSuccess;
@@ -262,42 +274,68 @@ asynStatus CpscMotorAxis::poll(bool* moving) {
         last_pos_ = position_nm;
         first_poll_ = false;
     } else if (move_state_ == MoveState::Course) {
-
         done = 0;
 
-        // int steps = 100; // TODO: compute this value from PID
-        // unsigned int usteps = std::abs(steps);
-        // int dir = steps < 0 ? 0 : 1;
-
-        // MOV [ADDR] [DIR] [FREQ] [RSS] [STEPS] [TEMP] [STAGE] [DF]
-        // sprintf(pC_->outString_,
-            // "MOV %d %d %d %d %d %d %s %f",
-            // axisNo_,
-            // dir,
-            // move_params_.freq,
-            // move_params_.step_size,
-            // usteps,
-            // move_params_.temperature,
-            // stage_name_.c_str(),
-            // move_params_.df
-        // );
-
+        long error = move_params_.target - position_nm;
         int course_threshold = 0;
         pC_->getIntegerParam(axisNo_, pC_->courseThreshId_, &course_threshold);
-        int fine_threshold = 0;
-        pC_->getIntegerParam(axisNo_, pC_->fineThreshId_, &fine_threshold);
-        if (std::abs(position_nm - move_params_.target) <= course_threshold) {
-            move_state_ = MoveState::Done;
-            done = 1;
-        }
 
-        printf("Running[%d]\n", test_count_);
-        test_count_++;
-        if (test_count_ > 100) {
-            test_count_ = 0;
-            printf("Done\n");
+        auto now = std::chrono::steady_clock::now();
+        double move_timeout = DEFAULT_MOVE_TIMEOUT;
+        pC_->getDoubleParam(axisNo_, pC_->moveTimeoutId_, &move_timeout);
+        double elapsed = std::chrono::duration<double>(now - pid_state_.move_start_time).count();
+
+        if (std::abs(error) <= course_threshold) {
             move_state_ = MoveState::Done;
+            last_pos_ = position_nm;
             done = 1;
+        } else if (move_timeout > 0.0 && elapsed > move_timeout) {
+            sprintf(pC_->outString_, "STP %d", drive_slot_);
+            pC_->writeReadController();
+            move_state_ = MoveState::Done;
+            last_pos_ = position_nm;
+            setIntegerParam(pC_->motorStatusProblem_, 1);
+            done = 1;
+        } else {
+            double kp = DEFAULT_PID_KP;
+            double ki = DEFAULT_PID_KI;
+            double kd = DEFAULT_PID_KD;
+            int max_steps = DEFAULT_MAX_STEPS;
+            pC_->getDoubleParam(axisNo_, pC_->motorPGain_, &kp);
+            pC_->getDoubleParam(axisNo_, pC_->motorIGain_, &ki);
+            pC_->getDoubleParam(axisNo_, pC_->motorDGain_, &kd);
+            pC_->getIntegerParam(axisNo_, pC_->maxStepsId_, &max_steps);
+            max_steps = std::clamp(max_steps, 1, CONTROLLER_MAX_STEPS);
+
+            double dt = std::chrono::duration<double>(now - pid_state_.last_update_time).count();
+            double p_term = kp * static_cast<double>(error);
+
+            double i_term = 0.0;
+            if (!pid_state_.first_step && dt > 0.0 && ki > 0.0) {
+                pid_state_.integral += static_cast<double>(error) * dt;
+                double max_integral = static_cast<double>(max_steps) / ki;
+                pid_state_.integral = std::clamp(pid_state_.integral, -max_integral, max_integral);
+            }
+            i_term = ki * pid_state_.integral;
+
+            double d_term = 0.0;
+            if (!pid_state_.first_step && dt > 0.0) {
+                d_term = kd * static_cast<double>(error - pid_state_.prev_error) / dt;
+            }
+
+            double output = p_term + i_term + d_term;
+            long raw_steps = std::lround(output);
+            int dir = (output != 0.0) ? (output > 0.0 ? 1 : 0) : (error > 0 ? 1 : 0);
+            long usteps = std::clamp(std::abs(raw_steps), 1L, static_cast<long>(max_steps));
+
+            sprintf(pC_->outString_, "MOV %d %d %d %d %ld %d %s %.1f", drive_slot_, dir,
+                    move_params_.freq, move_params_.rss, usteps, move_params_.temp,
+                    stage_name_.c_str(), move_params_.df);
+            pC_->writeReadController();
+
+            pid_state_.prev_error = error;
+            pid_state_.last_update_time = now;
+            pid_state_.first_step = false;
         }
 
     } else if (move_state_ == MoveState::Fine){

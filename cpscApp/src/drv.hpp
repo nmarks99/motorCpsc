@@ -1,14 +1,21 @@
 #include <array>
+#include <chrono>
 #include <string>
 #include "asynDriver.h"
 #include "asynMotorAxis.h"
 #include "asynMotorController.h"
 
 static constexpr int DEFAULT_MOVING_DEADBAND = 50; // nm
-static constexpr int DEFAULT_FREQUENCY = 600.0; // Hz
+static constexpr int DEFAULT_FREQUENCY = 600; // Hz
 static constexpr int DEFAULT_TEMPERATURE = 293; // K
 static constexpr int DEFAULT_STEP_SIZE = 100; // %
 static constexpr double DEFAULT_DRIVE_FACTOR = 1.0;
+static constexpr int DEFAULT_MAX_STEPS = 500;
+static constexpr int CONTROLLER_MAX_STEPS = 50000;
+static constexpr double DEFAULT_MOVE_TIMEOUT = 30.0; // s
+static constexpr double DEFAULT_PID_KP = 0.0001;
+static constexpr double DEFAULT_PID_KI = 0.0;
+static constexpr double DEFAULT_PID_KD = 0.0;
 
 class epicsShareClass CpscMotorAxis : public asynMotorAxis {
   public:
@@ -32,8 +39,6 @@ class epicsShareClass CpscMotorAxis : public asynMotorAxis {
     bool first_poll_ = true;
     asynStatus poll_status_ = asynSuccess;
 
-    int test_count_ = 0;
-
     // For motion state machine
     enum class MoveState {
         Done,
@@ -44,12 +49,20 @@ class epicsShareClass CpscMotorAxis : public asynMotorAxis {
 
     // Parameters needed to send a move
     struct MoveParams {
-        int target; // nanometers
+        long target = 0; // nanometers
         int freq = DEFAULT_FREQUENCY;
         double df = DEFAULT_DRIVE_FACTOR;
         int rss = DEFAULT_STEP_SIZE;
         int temp = DEFAULT_TEMPERATURE;
     } move_params_;
+
+    struct PidState {
+        double integral = 0.0;
+        long prev_error = 0;
+        bool first_step = true;
+        std::chrono::steady_clock::time_point move_start_time{};
+        std::chrono::steady_clock::time_point last_update_time{};
+    } pid_state_;
 
     friend class CpscMotorController;
 };
@@ -75,7 +88,7 @@ class epicsShareClass CpscMotorController : public asynMotorController {
     std::array<RsmGroup, MAX_SLOTS> rsm_groups_{};
 
   protected:
-    static constexpr int NUM_PARAMS = 7;
+    static constexpr int NUM_PARAMS = 9;
     int frequencyId_;
     int temperatureId_;
     int driveFactorId_;
@@ -83,6 +96,8 @@ class epicsShareClass CpscMotorController : public asynMotorController {
     int movingDeadbandId_;
     int courseThreshId_;
     int fineThreshId_;
+    int maxStepsId_;
+    int moveTimeoutId_;
 
     friend class CpscMotorAxis;
 };

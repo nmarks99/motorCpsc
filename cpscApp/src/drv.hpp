@@ -35,7 +35,7 @@ class epicsShareClass CpscMotorAxis : public asynMotorAxis {
     int rsm_channel_;
 
     std::string stage_name_;
-    long last_pos_ = 0;
+    int last_pos_ = 0;
     bool first_poll_ = true;
     asynStatus poll_status_ = asynSuccess;
 
@@ -49,7 +49,7 @@ class epicsShareClass CpscMotorAxis : public asynMotorAxis {
 
     // Parameters needed to send a move
     struct MoveParams {
-        long target = 0; // nanometers
+        int target = 0; // nanometers
         int freq = DEFAULT_FREQUENCY;
         double df = DEFAULT_DRIVE_FACTOR;
         int rss = DEFAULT_STEP_SIZE;
@@ -58,11 +58,14 @@ class epicsShareClass CpscMotorAxis : public asynMotorAxis {
 
     struct PidState {
         double integral = 0.0;
-        long prev_error = 0;
+        int prev_error = 0;
         bool first_step = true;
-        std::chrono::steady_clock::time_point move_start_time{};
         std::chrono::steady_clock::time_point last_update_time{};
     } pid_state_;
+
+    std::chrono::steady_clock::time_point move_start_time_{};
+
+    double compute_pid(int error, std::chrono::steady_clock::time_point now, double max_output);
 
     friend class CpscMotorController;
 };

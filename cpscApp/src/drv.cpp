@@ -15,7 +15,7 @@
 
 #include "drv.hpp"
 
-constexpr long DRIVER_RESOLUTION = 1e9;   // controller reports in meters with nanometer precision
+constexpr int DRIVER_RESOLUTION = 1e9;   // controller reports in meters with nanometer precision
 
 CpscMotorController::CpscMotorController(const char* portName, const char* CpscMotorPortName, int numAxes,
                                          double movingPollPeriod, double idlePollPeriod)
@@ -147,7 +147,7 @@ asynStatus CpscMotorController::poll() {
 
             if (auto positions_m = parse_pgva(inString_)) {
                 for (size_t ch = 0; ch < channels.size(); ++ch) {
-                    long position_nm = DRIVER_RESOLUTION * (*positions_m)[ch];
+                    int position_nm = DRIVER_RESOLUTION * (*positions_m)[ch];
                     channels[ch]->poll_status_ = asynSuccess;
                     channels[ch]->setDoubleParam(motorPosition_, position_nm);
                     channels[ch]->setDoubleParam(motorEncoderPosition_, position_nm);
@@ -172,7 +172,7 @@ asynStatus CpscMotorController::poll() {
                 }
 
                 if (auto position_m = parse_pgv(inString_)) {
-                    long position_nm = DRIVER_RESOLUTION * (*position_m);
+                    int position_nm = DRIVER_RESOLUTION * (*position_m);
                     paxis->poll_status_ = asynSuccess;
                     paxis->setDoubleParam(motorPosition_, position_nm);
                     paxis->setDoubleParam(motorEncoderPosition_, position_nm);
@@ -231,20 +231,52 @@ asynStatus CpscMotorAxis::move(double position, int relative, double min_velocit
     pC_->getDoubleParam(axisNo_, pC_->driveFactorId_, &move_params_.df);
 
     printf("CpscMotorAxis::move()\n");
-    printf("Target(nm): %ld\n", move_params_.target);
+    printf("Target(nm): %d\n", move_params_.target);
     printf("Temp: %d\n", move_params_.temp);
     printf("Freq: %d\n", move_params_.freq);
     printf("Step size: %d\n", move_params_.rss);
     printf("Drive factor: %lf\n\n", move_params_.df);
 
+    auto now = std::chrono::steady_clock::now();
+    move_start_time_ = now;
     pid_state_ = PidState{};
-    pid_state_.move_start_time = std::chrono::steady_clock::now();
-    pid_state_.last_update_time = pid_state_.move_start_time;
+    pid_state_.last_update_time = now;
 
     setIntegerParam(pC_->motorStatusProblem_, 0);
     move_state_ = MoveState::Course;
 
     return asynSuccess;
+}
+
+double CpscMotorAxis::compute_pid(int error, std::chrono::steady_clock::time_point now, double max_output) {
+    double kp = DEFAULT_PID_KP;
+    double ki = DEFAULT_PID_KI;
+    double kd = DEFAULT_PID_KD;
+    pC_->getDoubleParam(axisNo_, pC_->motorPGain_, &kp);
+    pC_->getDoubleParam(axisNo_, pC_->motorIGain_, &ki);
+    pC_->getDoubleParam(axisNo_, pC_->motorDGain_, &kd);
+
+    double dt = std::chrono::duration<double>(now - pid_state_.last_update_time).count();
+    double p_term = kp * static_cast<double>(error);
+
+    double i_term = 0.0;
+    if (!pid_state_.first_step && dt > 0.0 && ki > 0.0) {
+        pid_state_.integral += static_cast<double>(error) * dt;
+        double max_integral = max_output / ki;
+        pid_state_.integral = std::clamp(pid_state_.integral, -max_integral, max_integral);
+    }
+    i_term = ki * pid_state_.integral;
+
+    double d_term = 0.0;
+    if (!pid_state_.first_step && dt > 0.0) {
+        d_term = kd * static_cast<double>(error - pid_state_.prev_error) / dt;
+    }
+
+    pid_state_.prev_error = error;
+    pid_state_.last_update_time = now;
+    pid_state_.first_step = false;
+
+    return p_term + i_term + d_term;
 }
 
 asynStatus CpscMotorAxis::poll(bool* moving) {
@@ -258,7 +290,7 @@ asynStatus CpscMotorAxis::poll(bool* moving) {
 
     double position_nm_double = 0.0;
     pC_->getDoubleParam(axisNo_, pC_->motorPosition_, &position_nm_double);
-    long position_nm = static_cast<long>(position_nm_double);
+    int position_nm = static_cast<int>(position_nm_double);
 
     int done = 1;
     if (move_state_ == MoveState::Done) {
@@ -266,7 +298,7 @@ asynStatus CpscMotorAxis::poll(bool* moving) {
         int moving_deadband = 0;
         pC_->getIntegerParam(axisNo_, pC_->movingDeadbandId_, &moving_deadband);
         if (!first_poll_) {
-            long delta = std::abs(position_nm - last_pos_);
+            int delta = std::abs(position_nm - last_pos_);
             if (delta > moving_deadband) {
                 done = 0;
             }
@@ -276,14 +308,14 @@ asynStatus CpscMotorAxis::poll(bool* moving) {
     } else if (move_state_ == MoveState::Course) {
         done = 0;
 
-        long error = move_params_.target - position_nm;
+        int error = move_params_.target - position_nm;
         int course_threshold = 0;
         pC_->getIntegerParam(axisNo_, pC_->courseThreshId_, &course_threshold);
 
         auto now = std::chrono::steady_clock::now();
         double move_timeout = DEFAULT_MOVE_TIMEOUT;
         pC_->getDoubleParam(axisNo_, pC_->moveTimeoutId_, &move_timeout);
-        double elapsed = std::chrono::duration<double>(now - pid_state_.move_start_time).count();
+        double elapsed = std::chrono::duration<double>(now - move_start_time_).count();
 
         if (std::abs(error) <= course_threshold) {
             move_state_ = MoveState::Done;
@@ -297,45 +329,18 @@ asynStatus CpscMotorAxis::poll(bool* moving) {
             setIntegerParam(pC_->motorStatusProblem_, 1);
             done = 1;
         } else {
-            double kp = DEFAULT_PID_KP;
-            double ki = DEFAULT_PID_KI;
-            double kd = DEFAULT_PID_KD;
             int max_steps = DEFAULT_MAX_STEPS;
-            pC_->getDoubleParam(axisNo_, pC_->motorPGain_, &kp);
-            pC_->getDoubleParam(axisNo_, pC_->motorIGain_, &ki);
-            pC_->getDoubleParam(axisNo_, pC_->motorDGain_, &kd);
             pC_->getIntegerParam(axisNo_, pC_->maxStepsId_, &max_steps);
             max_steps = std::clamp(max_steps, 1, CONTROLLER_MAX_STEPS);
 
-            double dt = std::chrono::duration<double>(now - pid_state_.last_update_time).count();
-            double p_term = kp * static_cast<double>(error);
+            double u = compute_pid(error, now, static_cast<double>(max_steps));
+            int dir = (u != 0.0) ? (u > 0.0 ? 1 : 0) : (error > 0 ? 1 : 0);
+            int usteps = std::clamp(static_cast<int>(std::abs(std::lround(u))), 1, max_steps);
 
-            double i_term = 0.0;
-            if (!pid_state_.first_step && dt > 0.0 && ki > 0.0) {
-                pid_state_.integral += static_cast<double>(error) * dt;
-                double max_integral = static_cast<double>(max_steps) / ki;
-                pid_state_.integral = std::clamp(pid_state_.integral, -max_integral, max_integral);
-            }
-            i_term = ki * pid_state_.integral;
-
-            double d_term = 0.0;
-            if (!pid_state_.first_step && dt > 0.0) {
-                d_term = kd * static_cast<double>(error - pid_state_.prev_error) / dt;
-            }
-
-            double output = p_term + i_term + d_term;
-            long raw_steps = std::lround(output);
-            int dir = (output != 0.0) ? (output > 0.0 ? 1 : 0) : (error > 0 ? 1 : 0);
-            long usteps = std::clamp(std::abs(raw_steps), 1L, static_cast<long>(max_steps));
-
-            sprintf(pC_->outString_, "MOV %d %d %d %d %ld %d %s %.1f", drive_slot_, dir,
+            sprintf(pC_->outString_, "MOV %d %d %d %d %d %d %s %.1f", drive_slot_, dir,
                     move_params_.freq, move_params_.rss, usteps, move_params_.temp,
                     stage_name_.c_str(), move_params_.df);
             pC_->writeReadController();
-
-            pid_state_.prev_error = error;
-            pid_state_.last_update_time = now;
-            pid_state_.first_step = false;
         }
 
     } else if (move_state_ == MoveState::Fine){

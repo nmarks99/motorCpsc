@@ -1,13 +1,15 @@
 #include <string>
+#include <atomic>
 
 #include "asynDriver.h"
 #include "asynMotorAxis.h"
 #include "asynMotorController.h"
 
-static constexpr double DEFAULT_MOVING_DEADBAND = 50.0; // nm
-// static constexpr double DEFAULT_DRIVE_FACTOR = 1.0;
-// static constexpr int DEFAULT_FREQUENCY = 600.0; // Hz
-// static constexpr int DEFAULT_TEMPERATURE = 293;
+static constexpr int DEFAULT_MOVING_DEADBAND = 50; // nm
+static constexpr int DEFAULT_FREQUENCY = 600.0; // Hz
+static constexpr int DEFAULT_TEMPERATURE = 293; // K
+static constexpr int DEFAULT_STEP_SIZE = 100; // %
+static constexpr double DEFAULT_DRIVE_FACTOR = 1.0;
 
 class epicsShareClass CpscMotorAxis : public asynMotorAxis {
   public:
@@ -26,6 +28,21 @@ class epicsShareClass CpscMotorAxis : public asynMotorAxis {
     double last_pos_ = 0.0;
     bool first_poll_ = true;
 
+    enum class MoveState {
+        Done,
+        Course,
+        Fine
+    };
+    MoveState move_state_ = MoveState::Done;
+
+    struct MoveParams {
+        double target; // meters
+        int freq = DEFAULT_FREQUENCY;
+        double df = DEFAULT_DRIVE_FACTOR;
+        int step_size = DEFAULT_STEP_SIZE;
+        int temperature = DEFAULT_TEMPERATURE;
+    } move_params_;
+
     friend class CpscMotorController;
 };
 
@@ -33,15 +50,9 @@ class epicsShareClass CpscMotorController : public asynMotorController {
   public:
     CpscMotorController(const char* portName, const char* CpscMotorPortName, int numAxes,
                         double movingPollPeriod, double idlePollPeriod);
-    asynStatus writeInt32(asynUser* pasynUser, epicsInt32 value) override;
-    asynStatus poll() override;
     void report(FILE* fp, int level) override;
     CpscMotorAxis* getAxis(asynUser* pasynUser) override;
     CpscMotorAxis* getAxis(int axisNo) override;
-
-  private:
-    bool closed_loop_ = false;
-    bool has_moved_ = false;
 
   protected:
     static constexpr int NUM_PARAMS = 7;

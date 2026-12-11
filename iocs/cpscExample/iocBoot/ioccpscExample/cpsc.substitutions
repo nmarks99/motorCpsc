@@ -14,7 +14,7 @@ pattern
 {m3,  "asynMotor",  "$(CPSC_PORT)",     2,  "CS021-RLS.Z",   um,  Pos,  10.0,   1.0,   0.1,   0.1,     0,   1.0,     2,  0.001,     3,  3000,  -3000,     0,    ""}
 }
 
-# asynRecord used for debugging and sending open loop move commands
+# asynRecord used for debugging
 file "$(ASYN)/db/asynRecord.db" {
 {R="asyn_$(CPSC_PORT)", PORT="$(CPSC_PORT)_ETH", ADDR=0, OMAX=1000, IMAX=1000}
 }

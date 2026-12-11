@@ -42,11 +42,11 @@ CpscMotorController::CpscMotorController(const char* portName, const char* CpscM
     createParam("CPSC_TEMPERATURE", asynParamInt32, &CpscTemperatureIndex_);
     createParam("CPSC_DRIVE_FACTOR", asynParamFloat64, &CpscDriveFactorIndex_);
     createParam("CPSC_STEP_SIZE", asynParamInt32, &CpscStepSizeIndex_);
-    createParam("CPSC_MOVING_DEADBAND", asynParamFloat64, &CpscMovingDeadbandIndex_);
+    createParam("CPSC_MOVING_DEADBAND", asynParamInt32, &CpscMovingDeadbandIndex_);
     createParam("CPSC_FEEDBACK_ENABLE", asynParamInt32, &CpscFeedbackEnableIndex_);
     createParam("CPSC_FEEDBACK_DONE", asynParamInt32, &CpscFeedbackDoneIndex_);
 
-    setDoubleParam(CpscMovingDeadbandIndex_, DEFAULT_MOVING_DEADBAND);
+    setIntegerParam(CpscMovingDeadbandIndex_, DEFAULT_MOVING_DEADBAND);
     callParamCallbacks();
 
     if (numAxes > 3) {
@@ -70,6 +70,11 @@ CpscMotorController::CpscMotorController(const char* portName, const char* CpscM
     writeReadController();
     asynPrint(pasynUserSelf, ASYN_TRACE_ERROR, "Modules: %s\n", inString_);
 
+    // Make sure the controller's feedback is disabled
+    sprintf(outString_, "FBXT");
+    writeReadController();
+
+    // TODO: ensure moving poll period is fast enough for our control loop
     startPoller(movingPollPeriod, idlePollPeriod, 2);
 }
 
@@ -99,80 +104,6 @@ CpscMotorAxis* CpscMotorController::getAxis(int axisNo) {
     return static_cast<CpscMotorAxis*>(asynMotorController::getAxis(axisNo));
 }
 
-asynStatus CpscMotorController::writeInt32(asynUser* pasynUser, epicsInt32 value) {
-    int function = pasynUser->reason;
-    asynStatus status = asynSuccess;
-
-    if (function == CpscFeedbackEnableIndex_) {
-        // TODO: build FBEN/FBXT command from axis sensor names and frequencies
-        if (value) {
-            std::string fben_cmd = "FBEN ";
-            for (int i = 0; i < numAxes_; i++) {
-                CpscMotorAxis* paxis = getAxis(i);
-                if (!paxis) {
-                    return asynError;
-                }
-                int freq = 0;
-                getIntegerParam(i, CpscFrequencyIndex_, &freq);
-                fben_cmd += paxis->stage_name_ + " " + std::to_string(freq) + " ";
-            }
-            double df = 0.0;
-            getDoubleParam(CpscDriveFactorIndex_, &df);
-            int temp = 0.0;
-            getIntegerParam(CpscTemperatureIndex_, &temp);
-            sprintf(outString_, "%s%.1lf %d", fben_cmd.c_str(), df, temp);
-        } else {
-            sprintf(outString_, "FBXT");
-            has_moved_ = false;
-        }
-        status = writeReadController();
-    } else {
-        status = asynMotorController::writeInt32(pasynUser, value);
-    }
-
-    callParamCallbacks();
-    return status;
-}
-
-// Status indices
-enum FBStatus {
-    ENABLED = 0,
-    DONE = 1,
-    INVALID_SP1 = 2,
-    INVALID_SP2 = 3,
-    INVALID_SP3 = 4,
-    POS_ERROR1 = 5,
-    POS_ERROR2 = 6,
-    POS_ERROR3 = 7
-};
-
-asynStatus CpscMotorController::poll() {
-    asynStatus asyn_status = asynSuccess;
-
-    // Read feedback status
-    sprintf(outString_, "FBST");
-    asyn_status = writeReadController();
-    // TODO: check asyn_status
-
-    // split input char* by ',' into a std::vector<int>
-    std::vector<int> fbstatus = split_char_arr(inString_, ',');
-    closed_loop_ = fbstatus[FBStatus::ENABLED];
-    setIntegerParam(CpscFeedbackEnableIndex_, closed_loop_);
-
-    int done = 1;
-    if (has_moved_) {
-        done = closed_loop_ ? fbstatus[FBStatus::DONE] : 1;
-    }
-    setIntegerParam(CpscFeedbackDoneIndex_, done);
-
-    callParamCallbacks();
-    return asyn_status;
-}
-
-// =============
-// CpscMotorAxis
-// =============
-
 CpscMotorAxis::CpscMotorAxis(CpscMotorController* pC, int axisNo, const char* sensor_name)
     : asynMotorAxis(pC, axisNo), pC_(pC), stage_name_(sensor_name) {
 
@@ -192,12 +123,7 @@ void CpscMotorAxis::report(FILE* fp, int level) {
 }
 
 asynStatus CpscMotorAxis::stop(double acceleration) {
-    if (pC_->closed_loop_) {
-        sprintf(pC_->outString_, "FBES");
-    } else {
-        sprintf(pC_->outString_, "STP %d", axisIndex_);
-    }
-    printf("%s\n", pC_->outString_);
+    sprintf(pC_->outString_, "STP %d", axisIndex_);
     return pC_->writeReadController();
 }
 
@@ -206,29 +132,13 @@ asynStatus CpscMotorAxis::move(double position, int relative, double min_velocit
 
     asynStatus asyn_status = asynSuccess;
 
-    if (pC_->closed_loop_) {
-        pC_->has_moved_ = true;
-        // FBCS [SP1] [ABS] [SP2] [ABS] [SP3] [ABS]
-        // [SPx] - setpoint in meters
-        // [ABS] - 1 absolute positioning (relative to center of stage)
-        //       - 0 relative position (relative to current position)
-        position = position / DRIVER_RESOLUTION; // convert to meters before sending
-        switch (axisIndex_) {
-        case 1:
-            sprintf(pC_->outString_, "FBCS %lf 1 0 0 0 0", position);
-            break;
-        case 2:
-            sprintf(pC_->outString_, "FBCS 0 0 %lf 1 0 0", position);
-            break;
-        case 3:
-            sprintf(pC_->outString_, "FBCS 0 0 0 0 %lf 1", position);
-            break;
-        }
-        printf("Closed loop move: %s\n", pC_->outString_);
-        pC_->writeReadController();
-    } else {
-        asynPrint(pasynUser_, ASYN_TRACE_ERROR, "Open loop moves not implemented through motor record\n");
-    }
+    move_params_.target = position;
+    pC_->getIntegerParam(pC_->CpscTemperatureIndex_, &move_params_.temperature);
+    pC_->getIntegerParam(axisNo_, pC_->CpscFrequencyIndex_, &move_params_.freq);
+    pC_->getIntegerParam(axisNo_, pC_->CpscStepSizeIndex_, &move_params_.step_size);
+    pC_->getDoubleParam(axisNo_, pC_->CpscDriveFactorIndex_, &move_params_.df);
+
+    move_state_ = MoveState::Course;
 
     callParamCallbacks();
     return asyn_status;
@@ -238,6 +148,8 @@ asynStatus CpscMotorAxis::poll(bool* moving) {
     asynStatus asyn_status = asynSuccess;
 
     // Read position
+    // TODO: don't hardcode 4 here. Get RSM module index as ctor param
+    // TODO: could we use PGVA in controller::poll instead? How to get stage names there?
     sprintf(pC_->outString_, "PGV 4 %d %s", axisIndex_, stage_name_.c_str());
     asyn_status = pC_->writeReadController();
     if (asyn_status) {
@@ -245,28 +157,52 @@ asynStatus CpscMotorAxis::poll(bool* moving) {
         return asyn_status;
     }
 
-    // TODO: handle asyn_status
-    double position_m = atof((const char*)&pC_->inString_);
+    double position_m = std::stod(pC_->inString_);
     long long_position_nm = DRIVER_RESOLUTION * position_m;
     setDoubleParam(pC_->motorPosition_, long_position_nm); // RRBV [nanometers]
     setDoubleParam(pC_->motorEncoderPosition_, long_position_nm);
 
-    // First check if feedback is active. If so, then no need for delta check
     int done = 1;
-    if (pC_->closed_loop_) {
-        pC_->getIntegerParam(pC_->CpscFeedbackDoneIndex_, &done);
-    } else {
+    if (move_state_ == MoveState::Done) {
         // Determine if moving with position delta and configurable deadband
-        double moving_deadband = 0.0;
-        pC_->getDoubleParam(axisNo_, pC_->CpscMovingDeadbandIndex_, &moving_deadband);
+        int moving_deadband = 0;
+        pC_->getIntegerParam(axisNo_, pC_->CpscMovingDeadbandIndex_, &moving_deadband);
         if (!first_poll_) {
-            double delta = fabs((double)long_position_nm - last_pos_);
+            double delta = fabs(static_cast<double>(long_position_nm) - last_pos_);
             if (delta > moving_deadband) {
                 done = 0;
             }
         }
         last_pos_ = static_cast<double>(long_position_nm);
         first_poll_ = false;
+    } else if (move_state_ == MoveState::Course) {
+        done = 0;
+
+        int steps = 100; // TODO: compute this value from PID
+        unsigned int usteps = std::abs(steps);
+        int dir = steps < 0 ? 0 : 1;
+        // MOV [ADDR] [DIR] [FREQ] [RSS] [STEPS] [TEMP] [STAGE] [DF]
+        // sprintf(pC_->outString_,
+            // "MOV %d %d %d %d %d %d %s %f",
+            // axisNo_,
+            // dir,
+            // move_params_.freq,
+            // move_params_.step_size,
+            // usteps,
+            // move_params_.temperature,
+            // stage_name_.c_str(),
+            // move_params_.df
+        // );
+
+        int course_threshold = 10000; // TODO: read from asyn param
+        if (std::fabs(position_m - move_params_.target) <= course_threshold) {
+            move_state_ = MoveState::Done;
+            done = 1;
+        }
+
+    } else if (move_state_ == MoveState::Fine){
+        done = 0;
+        // TODO: implement this later, only if CNEN = 1
     }
 
     *moving = !done;

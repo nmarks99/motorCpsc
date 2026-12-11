@@ -11,11 +11,26 @@ epicsEnvSet("PREFIX", "cpscExample:")
 epicsEnvSet("CPSC_PORT", "CPSC1")
 drvAsynIPPortConfigure("$(CPSC_PORT)_ETH", "164.54.104.173:2000")
 
-# Create controller and axes
+#- CpscMotorCreateController(
+#-   controller port,
+#-  asyn port,
+#-  num axes,
+#-  moving poll period (ms)
+#-   idle poll period (ms)
+#- )
 CpscMotorCreateController("$(CPSC_PORT)", "$(CPSC_PORT)_ETH", 3, 50, 200)
-CpscMotorCreateAxis("$(CPSC_PORT)", 0, "CS021-RLS.X")
-CpscMotorCreateAxis("$(CPSC_PORT)", 1, "CS021-RLS.Y")
-CpscMotorCreateAxis("$(CPSC_PORT)", 2, "CS021-RLS.Z")
+
+#- CpscMotorCreateAxis(
+#-   controller port,
+#-   axis number,
+#-   drive slot[1-6],
+#-   rsm slot[1-6],
+#-   rsm channel[1-3],
+#-   stage type
+#- )
+CpscMotorCreateAxis("$(CPSC_PORT)", 0, 1, 4, 1, "CS021-RLS.X")
+CpscMotorCreateAxis("$(CPSC_PORT)", 1, 2, 4, 2, "CS021-RLS.Y")
+CpscMotorCreateAxis("$(CPSC_PORT)", 2, 3, 4, 3, "CS021-RLS.Z")
 
 # Load motor records and extra CPSC databases
 dbLoadTemplate("cpsc.substitutions", "P=$(PREFIX),CPSC_PORT=$(CPSC_PORT)")

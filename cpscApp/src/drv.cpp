@@ -15,19 +15,7 @@
 
 #include "drv.hpp"
 
-// Splits a c style string into a vector<double>
-std::vector<int> split_char_arr(const char* msg, char delimiter) {
-    std::string s_msg(msg);
-    std::replace(s_msg.begin(), s_msg.end(), delimiter, ' ');
-    std::istringstream ss(s_msg);
-    std::vector<int> v_out{std::istream_iterator<double>(ss), {}};
-    return v_out;
-}
-
 constexpr long DRIVER_RESOLUTION = 1e9;   // controller reports in meters with nanometer precision
-// constexpr double STEPS_PER_NANOMETER = 1; // ???
-// constexpr double LOW_LIMIT = -4802360.0;  // nanometers (for axis 1 only?)
-// constexpr double HIGH_LIMIT = 4802361.0;  // nanometers (for axis 1 only?)
 
 CpscMotorController::CpscMotorController(const char* portName, const char* CpscMotorPortName, int numAxes,
                                          double movingPollPeriod, double idlePollPeriod)
@@ -49,11 +37,8 @@ CpscMotorController::CpscMotorController(const char* portName, const char* CpscM
     createParam("COURSE_THRESH", asynParamInt32, &courseThreshId_);
     createParam("FINE_THRESH", asynParamInt32, &fineThreshId_);
 
-    setIntegerParam(movingDeadbandId_, DEFAULT_MOVING_DEADBAND);
-    callParamCallbacks();
-
-    if (numAxes > 3 || numAxes <= 0) {
-        asynPrint(this->pasynUserSelf, ASYN_TRACE_ERROR, "numAxes must be between 1-3 (Requested %d)\n", numAxes);
+    if (numAxes > 6 || numAxes <= 0) {
+        asynPrint(this->pasynUserSelf, ASYN_TRACE_ERROR, "numAxes must be between 1-6 (Requested %d)\n", numAxes);
         return;
     }
 
@@ -128,63 +113,86 @@ std::optional<std::array<double, 3>> parse_pgva(std::string_view str) {
     return result;
 }
 
+std::optional<double> parse_pgv(std::string_view str) {
+    double value = 0.0;
+    auto [ptr, ec] = std::from_chars(str.data(), str.data() + str.size(), value);
+    if (ec != std::errc{} || ptr != str.data() + str.size()) {
+        return std::nullopt;
+    }
+    return value;
+}
+
 asynStatus CpscMotorController::poll() {
-    // FIX:
-    // - RSM has 3 channels. Controller box may have a different number?
-    // - Also should not hardcode address of RSM module
-    constexpr unsigned int NUM_RSM_CHANNELS = 3;
-    constexpr unsigned int RSM_MODULE_ADDR = 4;
-    if (numAxes_ != NUM_RSM_CHANNELS) {
-        return asynError;
-    }
+    for (int slot_idx = 0; slot_idx < MAX_SLOTS; ++slot_idx) {
+        const auto& channels = rsm_groups_[slot_idx].channels;
+        int rsm_slot = slot_idx + 1;
 
-    // If we haven't yet, get the stage names from the CpscMotorAxis's
-    if (stage_names_.size() < NUM_RSM_CHANNELS) {
-        stage_names_.clear();
-        stage_names_.reserve(NUM_RSM_CHANNELS);
-        for (size_t i = 0; i < NUM_RSM_CHANNELS; ++i) {
-            auto paxis = getAxis(i);
-            if (!paxis) {
-                return asynError;
+        // If all RSM channels are assigned to an axis
+        bool all_assigned = std::all_of(channels.begin(), channels.end(),
+                                        [](CpscMotorAxis* p) { return p != nullptr; });
+
+        if (all_assigned) {
+            sprintf(outString_, "PGVA %d %s %s %s", rsm_slot,
+                    channels[0]->stage_name_.c_str(),
+                    channels[1]->stage_name_.c_str(),
+                    channels[2]->stage_name_.c_str());
+            if (writeReadController() != asynSuccess) {
+                for (auto* paxis : channels) {
+                    paxis->poll_status_ = asynError;
+                }
+                continue;
+            }
+
+            if (auto positions_m = parse_pgva(inString_)) {
+                for (size_t ch = 0; ch < channels.size(); ++ch) {
+                    long position_nm = DRIVER_RESOLUTION * (*positions_m)[ch];
+                    channels[ch]->poll_status_ = asynSuccess;
+                    channels[ch]->setDoubleParam(motorPosition_, position_nm);
+                    channels[ch]->setDoubleParam(motorEncoderPosition_, position_nm);
+                }
             } else {
-                stage_names_.push_back(paxis->stage_name_);
+                for (auto* paxis : channels) {
+                    paxis->poll_status_ = asynError;
+                }
+            }
+        } else {
+            // handles case where only 1 or 2 channels on the RSM have an axis assigned to it
+            for (int ch = 0; ch < RSM_CHANNELS; ++ch) {
+                CpscMotorAxis* paxis = channels[ch];
+                if (!paxis) {
+                    continue;
+                }
+
+                sprintf(outString_, "PGV %d %d %s", rsm_slot, ch + 1, paxis->stage_name_.c_str());
+                if (writeReadController() != asynSuccess) {
+                    paxis->poll_status_ = asynError;
+                    continue;
+                }
+
+                if (auto position_m = parse_pgv(inString_)) {
+                    long position_nm = DRIVER_RESOLUTION * (*position_m);
+                    paxis->poll_status_ = asynSuccess;
+                    paxis->setDoubleParam(motorPosition_, position_nm);
+                    paxis->setDoubleParam(motorEncoderPosition_, position_nm);
+                } else {
+                    paxis->poll_status_ = asynError;
+                }
             }
         }
-    }
-
-    // Request positions of all values channels of the RSM
-    sprintf(outString_, "PGVA %d %s %s %s",
-            RSM_MODULE_ADDR,
-            stage_names_[0].c_str(),
-            stage_names_[1].c_str(),
-            stage_names_[2].c_str());
-    if (writeReadController() != asynSuccess) {
-        return asynError;
-    }
-
-    // Parse return string, store position for each axis
-    if (auto positions_m = parse_pgva(inString_)) {
-        for (size_t i = 0; i < positions_m->size(); ++i) {
-            auto paxis = getAxis(i);
-            if (!paxis) {
-                return asynError;
-            } else {
-                long position_nm = DRIVER_RESOLUTION * positions_m->at(i);
-                paxis->setDoubleParam(motorPosition_, position_nm); // RRBV [nanometers]
-                paxis->setDoubleParam(motorEncoderPosition_, position_nm);
-            }
-        }
-    } else {
-        return asynError;
     }
 
     return asynSuccess;
 }
 
-CpscMotorAxis::CpscMotorAxis(CpscMotorController* pC, int axisNo, const char* stage_name)
-    : asynMotorAxis(pC, axisNo), pC_(pC), stage_name_(stage_name) {
+CpscMotorAxis::CpscMotorAxis(CpscMotorController* pC, int axisNo, int drive_slot, int rsm_slot,
+                             int rsm_channel, const char* stage_name)
+    : asynMotorAxis(pC, axisNo), pC_(pC), drive_slot_(drive_slot), rsm_slot_(rsm_slot),
+      rsm_channel_(rsm_channel), stage_name_(stage_name) {
 
-    axis_index_ = axisNo + 1;
+    if (rsm_slot_ >= 1 && rsm_slot_ <= CpscMotorController::MAX_SLOTS && rsm_channel_ >= 1 &&
+        rsm_channel_ <= CpscMotorController::RSM_CHANNELS) {
+        pC_->rsm_groups_[rsm_slot_ - 1].channels[rsm_channel_ - 1] = this;
+    }
 
     setIntegerParam(pC_->motorStatusHasEncoder_, 1);
     setIntegerParam(pC_->motorStatusGainSupport_, 1);
@@ -194,14 +202,15 @@ CpscMotorAxis::CpscMotorAxis(CpscMotorController* pC, int axisNo, const char* st
 
 void CpscMotorAxis::report(FILE* fp, int level) {
     if (level > 0) {
-        fprintf(fp, "  Axis #%d, sensor=%s\n", axisNo_, stage_name_.c_str());
+        fprintf(fp, "  Axis #%d, drive_slot=%d, rsm_slot=%d, rsm_channel=%d, stage=%s\n",
+                axisNo_, drive_slot_, rsm_slot_, rsm_channel_, stage_name_.c_str());
     }
     asynMotorAxis::report(fp, level);
 }
 
 asynStatus CpscMotorAxis::stop(double acceleration) {
     move_state_ = MoveState::Done;
-    sprintf(pC_->outString_, "STP %d", axis_index_);
+    sprintf(pC_->outString_, "STP %d", drive_slot_);
     return pC_->writeReadController();
 }
 
@@ -227,7 +236,13 @@ asynStatus CpscMotorAxis::move(double position, int relative, double min_velocit
 }
 
 asynStatus CpscMotorAxis::poll(bool* moving) {
-    asynStatus asyn_status = asynSuccess;
+    if (poll_status_ != asynSuccess) {
+        setIntegerParam(pC_->motorStatusCommsError_, 1);
+        callParamCallbacks();
+        *moving = false;
+        return poll_status_;
+    }
+    setIntegerParam(pC_->motorStatusCommsError_, 0);
 
     double position_nm_double = 0.0;
     pC_->getDoubleParam(axisNo_, pC_->motorPosition_, &position_nm_double);
@@ -295,18 +310,29 @@ asynStatus CpscMotorAxis::poll(bool* moving) {
     setIntegerParam(pC_->motorStatusMoving_, !done);
 
     callParamCallbacks();
-    return asyn_status;
+    return asynSuccess;
 }
 
-extern "C" int CpscMotorCreateAxis(const char* ctrl_port, int axis_num, const char* stage_name) {
+extern "C" int CpscMotorCreateAxis(const char* ctrl_port, int axis_num, int drive_slot, int rsm_slot,
+                                   int rsm_channel, const char* stage_name) {
     CpscMotorController* pC;
     pC = (CpscMotorController*)findAsynPortDriver(ctrl_port);
     if (!pC) {
         printf("CpscMotorCreateAxis: Error: controller %s not found\n", ctrl_port);
         return asynError;
     }
+    if (drive_slot < 1 || drive_slot > 6) {
+        printf("CpscMotorCreateAxis: Error: drive_slot must be 1-6 (got %d)\n", drive_slot);
+        return asynError;
+    }
+    if (rsm_slot < 1 || rsm_slot > 6 || rsm_channel < 1 || rsm_channel > 3) {
+        printf("CpscMotorCreateAxis: Error: valid RSM slot (1-6) and channel (1-3) required "
+               "(got slot=%d, channel=%d); open-loop operation without an RSM is not supported\n",
+               rsm_slot, rsm_channel);
+        return asynError;
+    }
     pC->lock();
-    new CpscMotorAxis(pC, axis_num, stage_name);
+    new CpscMotorAxis(pC, axis_num, drive_slot, rsm_slot, rsm_channel, stage_name);
     pC->unlock();
     return asynSuccess;
 }
@@ -334,13 +360,17 @@ static void CpscMotorCreateControllerCallFunc(const iocshArgBuf* args) {
 // CpscMotorCreateAxis
 static const iocshArg CpscMotorCreateAxisArg0 = {"Controller port name", iocshArgString};
 static const iocshArg CpscMotorCreateAxisArg1 = {"Axis number", iocshArgInt};
-static const iocshArg CpscMotorCreateAxisArg2 = {"Sensor name", iocshArgString};
-static const iocshArg* const CpscMotorCreateAxisArgs[] = {&CpscMotorCreateAxisArg0, &CpscMotorCreateAxisArg1,
-                                                          &CpscMotorCreateAxisArg2};
-static const iocshFuncDef CpscMotorCreateAxisDef = {"CpscMotorCreateAxis", 3, CpscMotorCreateAxisArgs};
+static const iocshArg CpscMotorCreateAxisArg2 = {"Drive slot (1-6)", iocshArgInt};
+static const iocshArg CpscMotorCreateAxisArg3 = {"RSM slot (1-6)", iocshArgInt};
+static const iocshArg CpscMotorCreateAxisArg4 = {"RSM channel (1-3)", iocshArgInt};
+static const iocshArg CpscMotorCreateAxisArg5 = {"Stage name", iocshArgString};
+static const iocshArg* const CpscMotorCreateAxisArgs[] = {
+    &CpscMotorCreateAxisArg0, &CpscMotorCreateAxisArg1, &CpscMotorCreateAxisArg2,
+    &CpscMotorCreateAxisArg3, &CpscMotorCreateAxisArg4, &CpscMotorCreateAxisArg5};
+static const iocshFuncDef CpscMotorCreateAxisDef = {"CpscMotorCreateAxis", 6, CpscMotorCreateAxisArgs};
 
 static void CpscMotorCreateAxisCallFunc(const iocshArgBuf* args) {
-    CpscMotorCreateAxis(args[0].sval, args[1].ival, args[2].sval);
+    CpscMotorCreateAxis(args[0].sval, args[1].ival, args[2].ival, args[3].ival, args[4].ival, args[5].sval);
 }
 
 static void CpscMotorRegister(void) {

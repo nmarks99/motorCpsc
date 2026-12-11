@@ -4,6 +4,7 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include <chrono>
 
 #include <asynOctetSyncIO.h>
 #include <epicsExport.h>
@@ -104,8 +105,8 @@ CpscMotorAxis* CpscMotorController::getAxis(int axisNo) {
     return static_cast<CpscMotorAxis*>(asynMotorController::getAxis(axisNo));
 }
 
-CpscMotorAxis::CpscMotorAxis(CpscMotorController* pC, int axisNo, const char* sensor_name)
-    : asynMotorAxis(pC, axisNo), pC_(pC), stage_name_(sensor_name) {
+CpscMotorAxis::CpscMotorAxis(CpscMotorController* pC, int axisNo, const char* stage_name)
+    : asynMotorAxis(pC, axisNo), pC_(pC), stage_name_(stage_name) {
 
     axisIndex_ = axisNo + 1;
 
@@ -130,18 +131,22 @@ asynStatus CpscMotorAxis::stop(double acceleration) {
 asynStatus CpscMotorAxis::move(double position, int relative, double min_velocity, double max_velocity,
                                double acceleration) {
 
-    asynStatus asyn_status = asynSuccess;
-
     move_params_.target = position;
-    pC_->getIntegerParam(pC_->CpscTemperatureIndex_, &move_params_.temperature);
+    pC_->getIntegerParam(pC_->CpscTemperatureIndex_, &move_params_.temp);
     pC_->getIntegerParam(axisNo_, pC_->CpscFrequencyIndex_, &move_params_.freq);
-    pC_->getIntegerParam(axisNo_, pC_->CpscStepSizeIndex_, &move_params_.step_size);
+    pC_->getIntegerParam(axisNo_, pC_->CpscStepSizeIndex_, &move_params_.rss);
     pC_->getDoubleParam(axisNo_, pC_->CpscDriveFactorIndex_, &move_params_.df);
+
+    printf("CpscMotorAxis::move()\n");
+    printf("Target(m): %lf\n", move_params_.target);
+    printf("Temp: %d\n", move_params_.temp);
+    printf("Freq: %d\n", move_params_.freq);
+    printf("Step size: %d\n", move_params_.rss);
+    printf("Drive factor: %lf\n\n", move_params_.df);
 
     move_state_ = MoveState::Course;
 
-    callParamCallbacks();
-    return asyn_status;
+    return asynSuccess;
 }
 
 asynStatus CpscMotorAxis::poll(bool* moving) {
@@ -176,11 +181,22 @@ asynStatus CpscMotorAxis::poll(bool* moving) {
         last_pos_ = static_cast<double>(long_position_nm);
         first_poll_ = false;
     } else if (move_state_ == MoveState::Course) {
+
         done = 0;
 
-        int steps = 100; // TODO: compute this value from PID
-        unsigned int usteps = std::abs(steps);
-        int dir = steps < 0 ? 0 : 1;
+        // int steps = 100; // TODO: compute this value from PID
+        // unsigned int usteps = std::abs(steps);
+        // int dir = steps < 0 ? 0 : 1;
+
+        printf("Running[%d]\n", test_count_);
+        test_count_++;
+        if (test_count_ > 100) {
+            test_count_ = 0;
+            printf("Done\n");
+            move_state_ = MoveState::Done;
+            done = 1;
+        }
+
         // MOV [ADDR] [DIR] [FREQ] [RSS] [STEPS] [TEMP] [STAGE] [DF]
         // sprintf(pC_->outString_,
             // "MOV %d %d %d %d %d %d %s %f",
@@ -194,11 +210,11 @@ asynStatus CpscMotorAxis::poll(bool* moving) {
             // move_params_.df
         // );
 
-        int course_threshold = 10000; // TODO: read from asyn param
-        if (std::fabs(position_m - move_params_.target) <= course_threshold) {
-            move_state_ = MoveState::Done;
-            done = 1;
-        }
+        // int course_threshold = 10000; // TODO: read from asyn param
+        // if (std::fabs(position_m - move_params_.target) <= course_threshold) {
+            // move_state_ = MoveState::Done;
+            // done = 1;
+        // }
 
     } else if (move_state_ == MoveState::Fine){
         done = 0;
@@ -213,14 +229,14 @@ asynStatus CpscMotorAxis::poll(bool* moving) {
     return asyn_status;
 }
 
-extern "C" int CpscMotorCreateAxis(const char* ctrl_port, int axis_num, const char* sensor_name) {
+extern "C" int CpscMotorCreateAxis(const char* ctrl_port, int axis_num, const char* stage_name) {
     CpscMotorController* pC;
     pC = (CpscMotorController*)findAsynPortDriver(ctrl_port);
     if (!pC) {
         printf("CpscMotorCreateAxis: Error: controller %s not found\n", ctrl_port);
         return asynError;
     }
-    new CpscMotorAxis(pC, axis_num, sensor_name);
+    new CpscMotorAxis(pC, axis_num, stage_name);
     return asynSuccess;
 }
 

@@ -1,5 +1,6 @@
 #include <string>
 #include <atomic>
+#include <chrono>
 
 #include "asynDriver.h"
 #include "asynMotorAxis.h"
@@ -13,7 +14,7 @@ static constexpr double DEFAULT_DRIVE_FACTOR = 1.0;
 
 class epicsShareClass CpscMotorAxis : public asynMotorAxis {
   public:
-    CpscMotorAxis(class CpscMotorController* pC, int axisNo, const char* sensorName);
+    CpscMotorAxis(class CpscMotorController* pC, int axisNo, const char* stage_name);
 
     void report(FILE* fp, int level) override;
     asynStatus stop(double acceleration) override;
@@ -28,6 +29,9 @@ class epicsShareClass CpscMotorAxis : public asynMotorAxis {
     double last_pos_ = 0.0;
     bool first_poll_ = true;
 
+    int test_count_ = 0;
+    std::chrono::steady_clock::time_point poll_tp_last{};
+
     enum class MoveState {
         Done,
         Course,
@@ -39,8 +43,8 @@ class epicsShareClass CpscMotorAxis : public asynMotorAxis {
         double target; // meters
         int freq = DEFAULT_FREQUENCY;
         double df = DEFAULT_DRIVE_FACTOR;
-        int step_size = DEFAULT_STEP_SIZE;
-        int temperature = DEFAULT_TEMPERATURE;
+        int rss = DEFAULT_STEP_SIZE;
+        int temp = DEFAULT_TEMPERATURE;
     } move_params_;
 
     friend class CpscMotorController;
@@ -55,7 +59,7 @@ class epicsShareClass CpscMotorController : public asynMotorController {
     CpscMotorAxis* getAxis(int axisNo) override;
 
   protected:
-    static constexpr int NUM_PARAMS = 7;
+    static constexpr int NUM_PARAMS = 9;
     int CpscFrequencyIndex_;
     int CpscTemperatureIndex_;
     int CpscDriveFactorIndex_;

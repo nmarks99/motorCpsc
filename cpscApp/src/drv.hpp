@@ -1,7 +1,4 @@
 #include <string>
-#include <atomic>
-#include <chrono>
-
 #include "asynDriver.h"
 #include "asynMotorAxis.h"
 #include "asynMotorController.h"
@@ -24,14 +21,15 @@ class epicsShareClass CpscMotorAxis : public asynMotorAxis {
 
   private:
     CpscMotorController* pC_;
-    int axisIndex_;
+    int axis_index_;
+
     std::string stage_name_;
-    double last_pos_ = 0.0;
+    long last_pos_ = 0;
     bool first_poll_ = true;
 
     int test_count_ = 0;
-    std::chrono::steady_clock::time_point poll_tp_last{};
 
+    // For motion state machine
     enum class MoveState {
         Done,
         Course,
@@ -39,8 +37,9 @@ class epicsShareClass CpscMotorAxis : public asynMotorAxis {
     };
     MoveState move_state_ = MoveState::Done;
 
+    // Parameters needed to send a move
     struct MoveParams {
-        double target; // meters
+        int target; // nanometers
         int freq = DEFAULT_FREQUENCY;
         double df = DEFAULT_DRIVE_FACTOR;
         int rss = DEFAULT_STEP_SIZE;
@@ -55,18 +54,22 @@ class epicsShareClass CpscMotorController : public asynMotorController {
     CpscMotorController(const char* portName, const char* CpscMotorPortName, int numAxes,
                         double movingPollPeriod, double idlePollPeriod);
     void report(FILE* fp, int level) override;
+    asynStatus poll() override;
     CpscMotorAxis* getAxis(asynUser* pasynUser) override;
     CpscMotorAxis* getAxis(int axisNo) override;
 
+  private:
+    std::vector<std::string> stage_names_;
+
   protected:
-    static constexpr int NUM_PARAMS = 9;
-    int CpscFrequencyIndex_;
-    int CpscTemperatureIndex_;
-    int CpscDriveFactorIndex_;
-    int CpscStepSizeIndex_;
-    int CpscMovingDeadbandIndex_;
-    int CpscFeedbackEnableIndex_;
-    int CpscFeedbackDoneIndex_;
+    static constexpr int NUM_PARAMS = 7;
+    int frequencyId_;
+    int temperatureId_;
+    int driveFactorId_;
+    int stepSizeId_;
+    int movingDeadbandId_;
+    int courseThreshId_;
+    int fineThreshId_;
 
     friend class CpscMotorAxis;
 };

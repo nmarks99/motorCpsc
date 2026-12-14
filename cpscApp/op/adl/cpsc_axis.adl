@@ -1,21 +1,21 @@
 
 file {
-	name="/home/sricat/BCDA/epics/3.13.0/baseR3.13.0.beta12_shareR1.0/stdApp/op/adl/motorx_1.6.adl"
-	version=020305
+	name="/home/beams0/NMARKS/devel/polar/jpe-cpsc/motorCpsc/cpscApp/op/adl/cpsc_axis.adl"
+	version=030111
 }
 display {
 	object {
-		x=10
-		y=10
-		width=116
-		height=200
+		x=2433
+		y=495
+		width=320
+		height=170
 	}
 	clr=14
-	bclr=3
+	bclr=4
 	cmap=""
 	gridSpacing=5
-	gridOn=0
-	snapToGrid=0
+	gridOn=1
+	snapToGrid=1
 }
 "color map" {
 	ncolors=65
@@ -87,40 +87,25 @@ display {
 		1a7309,
 	}
 }
-text {
+"text entry" {
 	object {
-		x=1
-		y=139
-		width=45
-		height=16
+		x=215
+		y=5
+		width=50
+		height=20
 	}
-	"basic attribute" {
+	control {
+		chan="$(P)$(M):MovingDeadband.VAL"
 		clr=14
-		fill="outline"
+		bclr=51
 	}
-	textix="Calib:"
-}
-text {
-	object {
-		x=0
-		y=138
-		width=45
-		height=16
+	limits {
 	}
-	"basic attribute" {
-		clr=30
-		fill="outline"
-	}
-	"dynamic attribute" {
-		vis="if not zero"
-		chan="$(P)$(M).SET"
-	}
-	textix="Calib:"
 }
 "text update" {
 	object {
-		x=0
-		y=0
+		x=5
+		y=5
 		width=116
 		height=20
 	}
@@ -130,11 +115,13 @@ text {
 		bclr=0
 	}
 	align="horiz. centered"
+	limits {
+	}
 }
 rectangle {
 	object {
-		x=6
-		y=66
+		x=11
+		y=71
 		width=104
 		height=31
 	}
@@ -149,8 +136,8 @@ rectangle {
 }
 rectangle {
 	object {
-		x=6
-		y=66
+		x=11
+		y=71
 		width=104
 		height=31
 	}
@@ -165,8 +152,8 @@ rectangle {
 }
 rectangle {
 	object {
-		x=6
-		y=66
+		x=11
+		y=71
 		width=104
 		height=31
 	}
@@ -181,8 +168,8 @@ rectangle {
 }
 rectangle {
 	object {
-		x=0
-		y=97
+		x=5
+		y=102
 		width=116
 		height=40
 	}
@@ -193,8 +180,8 @@ rectangle {
 }
 text {
 	object {
-		x=28
-		y=121
+		x=33
+		y=126
 		width=60
 		height=15
 	}
@@ -211,8 +198,8 @@ text {
 }
 text {
 	object {
-		x=28
-		y=127
+		x=33
+		y=132
 		width=60
 		height=10
 	}
@@ -229,77 +216,8 @@ text {
 }
 "message button" {
 	object {
-		x=74
-		y=178
-		width=40
-		height=20
-	}
-	control {
-		chan="$(P)allstop.VAL"
-		clr=30
-		bclr=20
-	}
-	label="Abort"
-	press_msg="1"
-}
-"message button" {
-	object {
-		x=52
-		y=178
-		width=21
-		height=20
-	}
-	control {
-		chan="$(P)$(M):scanParms.GO"
-		clr=14
-		bclr=51
-	}
-	label="Go"
-	press_msg="1"
-}
-rectangle {
-	object {
-		x=0
-		y=176
-		width=116
-		height=24
-	}
-	"basic attribute" {
-		clr=14
-	}
-}
-text {
-	object {
-		x=0
-		y=182
-		width=30
-		height=13
-	}
-	"basic attribute" {
-		clr=15
-	}
-	textix="Scan"
-	align="horiz. centered"
-}
-"message button" {
-	object {
-		x=30
-		y=178
-		width=21
-		height=20
-	}
-	control {
-		chan="$(P)$(M):scanParms.LOAD"
-		clr=14
-		bclr=51
-	}
-	label="Ld"
-	press_msg="1"
-}
-"message button" {
-	object {
-		x=60
-		y=156
+		x=65
+		y=142
 		width=53
 		height=20
 	}
@@ -313,50 +231,56 @@ text {
 }
 "related display" {
 	object {
-		x=5
-		y=156
-		width=40
+		x=10
+		y=142
+		width=20
 		height=20
 	}
 	display[0] {
-		label="$(M) (Tiny)"
-		name="motorx_tiny.adl"
-		args="P=$(P),M=$(M)"
-		policy="replace display"
-	}
-	display[1] {
-		label="$(M) (Help)"
+		label="Help"
 		name="motorx_help.adl"
 		args="P=$(P),M=$(M)"
 	}
-	display[2] {
-		label="$(M) (Medium)"
+	display[1] {
+		label="More"
 		name="motorx_more.adl"
 		args="P=$(P),M=$(M)"
 	}
-	display[3] {
-		label="$(M) (Setup)"
+	display[2] {
+		label="Setup"
 		name="motorx_setup.adl"
 		args="P=$(P),M=$(M)"
 	}
-	display[4] {
-		label="Scan Parameters"
-		name="scanParms.adl"
-		args="P=$(P),Q=$(M),PV=$(M)"
-	}
-	display[5] {
-		label="$(M) (Debug)"
+	display[3] {
+		label="All"
 		name="motorx_all.adl"
 		args="P=$(P),M=$(M)"
 	}
-	clr=0
-	bclr=17
-	label="-More"
+	display[4] {
+		label="Setup scan parameters"
+		name="scanParms.adl"
+		args="P=$(P),Q=$(M),PV=$(M)"
+	}
+	clr=14
+	bclr=51
+}
+text {
+	object {
+		x=32
+		y=144
+		width=30
+		height=18
+	}
+	"basic attribute" {
+		clr=14
+	}
+	textix="More"
+	align="horiz. centered"
 }
 "message button" {
 	object {
-		x=2
-		y=99
+		x=7
+		y=104
 		width=25
 		height=36
 	}
@@ -370,8 +294,8 @@ text {
 }
 "text entry" {
 	object {
-		x=28
-		y=99
+		x=33
+		y=104
 		width=60
 		height=20
 	}
@@ -380,11 +304,13 @@ text {
 		clr=14
 		bclr=51
 	}
+	limits {
+	}
 }
 "message button" {
 	object {
-		x=89
-		y=99
+		x=94
+		y=104
 		width=25
 		height=36
 	}
@@ -398,8 +324,8 @@ text {
 }
 "text entry" {
 	object {
-		x=9
-		y=69
+		x=14
+		y=74
 		width=98
 		height=25
 	}
@@ -408,11 +334,13 @@ text {
 		clr=14
 		bclr=51
 	}
+	limits {
+	}
 }
 rectangle {
 	object {
-		x=0
-		y=45
+		x=5
+		y=50
 		width=6
 		height=50
 	}
@@ -426,8 +354,8 @@ rectangle {
 }
 rectangle {
 	object {
-		x=110
-		y=45
+		x=115
+		y=50
 		width=6
 		height=50
 	}
@@ -441,8 +369,8 @@ rectangle {
 }
 "text update" {
 	object {
-		x=0
-		y=32
+		x=5
+		y=37
 		width=116
 		height=12
 	}
@@ -452,11 +380,13 @@ rectangle {
 		bclr=3
 	}
 	align="horiz. centered"
+	limits {
+	}
 }
 rectangle {
 	object {
-		x=0
-		y=20
+		x=5
+		y=25
 		width=116
 		height=12
 	}
@@ -467,8 +397,8 @@ rectangle {
 }
 text {
 	object {
-		x=0
-		y=21
+		x=5
+		y=26
 		width=116
 		height=10
 	}
@@ -481,8 +411,8 @@ text {
 }
 rectangle {
 	object {
-		x=7
-		y=41
+		x=12
+		y=46
 		width=102
 		height=26
 	}
@@ -498,8 +428,8 @@ rectangle {
 }
 rectangle {
 	object {
-		x=9
-		y=43
+		x=14
+		y=48
 		width=98
 		height=21
 	}
@@ -509,16 +439,14 @@ rectangle {
 		width=2
 	}
 	"dynamic attribute" {
-                vis="calc"
-                calc="A!=0||B==7"
+		vis="if not zero"
 		chan="$(P)$(M).SET"
-		chanB="$(P)$(M).STAT"
 	}
 }
 "text update" {
 	object {
-		x=11
-		y=45
+		x=16
+		y=50
 		width=94
 		height=17
 	}
@@ -528,11 +456,13 @@ rectangle {
 		bclr=3
 	}
 	align="horiz. centered"
+	limits {
+	}
 }
 text {
 	object {
-		x=28
-		y=119
+		x=33
+		y=124
 		width=60
 		height=10
 	}
@@ -549,8 +479,8 @@ text {
 }
 rectangle {
 	object {
-		x=6
-		y=66
+		x=11
+		y=71
 		width=104
 		height=31
 	}
@@ -565,17 +495,172 @@ rectangle {
 		chan="$(P)$(M)_able.VAL"
 	}
 }
-"choice button" {
+"text update" {
 	object {
-		x=45
-		y=137
-		width=71
+		x=270
+		y=10
+		width=20
+		height=15
+	}
+	monitor {
+		chan="$(P)$(M):MovingDeadband.EGU"
+		clr=54
+		bclr=4
+	}
+	limits {
+	}
+}
+"text entry" {
+	object {
+		x=215
+		y=30
+		width=50
 		height=20
 	}
 	control {
-		chan="$(P)$(M).SET"
+		chan="$(P)$(M):Frequency.VAL"
+		clr=14
+		bclr=51
+	}
+	limits {
+	}
+}
+"text update" {
+	object {
+		x=270
+		y=35
+		width=20
+		height=15
+	}
+	monitor {
+		chan="$(P)$(M):Frequency.EGU"
+		clr=54
+		bclr=4
+	}
+	limits {
+	}
+}
+"text entry" {
+	object {
+		x=215
+		y=55
+		width=50
+		height=20
+	}
+	control {
+		chan="$(P)$(M):StepSize.VAL"
+		clr=14
+		bclr=51
+	}
+	limits {
+	}
+}
+"text update" {
+	object {
+		x=270
+		y=60
+		width=20
+		height=15
+	}
+	monitor {
+		chan="$(P)$(M):StepSize.EGU"
+		clr=54
+		bclr=4
+	}
+	limits {
+	}
+}
+"text entry" {
+	object {
+		x=215
+		y=80
+		width=50
+		height=20
+	}
+	control {
+		chan="$(P)$(M):DriveFactor.VAL"
+		clr=14
+		bclr=51
+	}
+	limits {
+	}
+}
+text {
+	object {
+		x=135
+		y=10
+		width=70
+		height=15
+	}
+	"basic attribute" {
+		clr=14
+	}
+	textix="Deadband"
+	align="horiz. right"
+}
+text {
+	object {
+		x=135
+		y=35
+		width=70
+		height=15
+	}
+	"basic attribute" {
+		clr=14
+	}
+	textix="Frequency"
+	align="horiz. right"
+}
+text {
+	object {
+		x=135
+		y=60
+		width=70
+		height=15
+	}
+	"basic attribute" {
+		clr=14
+	}
+	textix="Step Size"
+	align="horiz. right"
+}
+text {
+	object {
+		x=135
+		y=85
+		width=70
+		height=15
+	}
+	"basic attribute" {
+		clr=14
+	}
+	textix="Drv factor"
+	align="horiz. right"
+}
+"choice button" {
+	object {
+		x=215
+		y=105
+		width=100
+		height=20
+	}
+	control {
+		chan="$(P)$(M).CNEN"
 		clr=14
 		bclr=51
 	}
 	stacking="column"
+}
+text {
+	object {
+		x=135
+		y=110
+		width=70
+		height=15
+	}
+	"basic attribute" {
+		clr=14
+	}
+	textix="Scanner"
+	align="horiz. right"
 }

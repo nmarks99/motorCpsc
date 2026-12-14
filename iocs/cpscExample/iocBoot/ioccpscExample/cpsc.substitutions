@@ -5,7 +5,7 @@
 # | 1e-6   | millimeters |
 # | 1e-9   | meters      |
 # Motor records
-file "$(MOTOR_CPSC)/db/cpsc_asyn_motor.db"
+file "$(MOTOR)/db/asyn_motor.db"
 {
 pattern
 { M,         DTYP,            PORT,  ADDR,           DESC,  EGU,  DIR,  VMAX,  VELO,  VBAS,  ACCL,  BDST,  BVEL,  BACC,   MRES,  PREC,  DHLM,   DLLM,  RTRY,  INIT}
@@ -14,7 +14,7 @@ pattern
 {m3,  "asynMotor",  "$(CPSC_PORT)",     2,  "CS021-RLS.Z",   um,  Pos,  10.0,   1.0,   0.1,   0.1,     0,   1.0,     2,  0.001,     3,  3000,  -3000,     0,    ""}
 }
 
-# asynRecord used for debugging
+# asynRecord for debugging
 file "$(ASYN)/db/asynRecord.db" {
 {R="asyn_$(CPSC_PORT)", PORT="$(CPSC_PORT)_ETH", ADDR=0, OMAX=1000, IMAX=1000}
 }
@@ -29,8 +29,8 @@ file "$(MOTOR_CPSC)/db/cpsc_controller.db" {
 file "$(MOTOR_CPSC)/db/cpsc_axis.db"
 {
 pattern
-{ M,            PORT,  ADDR,          STAGE}
-{m1,  "$(CPSC_PORT)",     0,  "CS021-RLS.X"}
-{m2,  "$(CPSC_PORT)",     1,  "CS021-RLS.Y"}
-{m3,  "$(CPSC_PORT)",     2,  "CS021-RLS.Z"}
+{ M,            PORT,  ADDR}
+{m1,  "$(CPSC_PORT)",     0}
+{m2,  "$(CPSC_PORT)",     1}
+{m3,  "$(CPSC_PORT)",     2}
 }

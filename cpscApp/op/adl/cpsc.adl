@@ -1,12 +1,12 @@
 
 file {
-	name="/home/beams0/NMARKS/devel/motorCpsc/cpscApp/op/adl/cpsc.adl"
+	name="/home/beams0/NMARKS/devel/polar/jpe-cpsc/motorCpsc/cpscApp/op/adl/cpsc.adl"
 	version=030111
 }
 display {
 	object {
-		x=1096
-		y=1062
+		x=2474
+		y=640
 		width=683
 		height=420
 	}
@@ -86,32 +86,6 @@ display {
 		289315,
 		1a7309,
 	}
-}
-"choice button" {
-	object {
-		x=260
-		y=245
-		width=125
-		height=20
-	}
-	control {
-		chan="$(P)CPSC:FeedbackEnable"
-		clr=14
-		bclr=51
-	}
-	stacking="column"
-}
-text {
-	object {
-		x=165
-		y=245
-		width=90
-		height=20
-	}
-	"basic attribute" {
-		clr=14
-	}
-	textix="Feedback:"
 }
 "text entry" {
 	object {
@@ -239,75 +213,6 @@ text {
 	}
 	textix="Calibrate"
 	align="horiz. centered"
-}
-"message button" {
-	object {
-		x=239
-		y=199
-		width=40
-		height=20
-	}
-	control {
-		chan="$(P)allstop.VAL"
-		clr=30
-		bclr=20
-	}
-	label="Abort"
-	press_msg="1"
-}
-"message button" {
-	object {
-		x=217
-		y=199
-		width=21
-		height=20
-	}
-	control {
-		chan="$(P)$(M1):scanParms.GO"
-		clr=14
-		bclr=51
-	}
-	label="Go"
-	press_msg="1"
-}
-rectangle {
-	object {
-		x=165
-		y=197
-		width=116
-		height=24
-	}
-	"basic attribute" {
-		clr=14
-	}
-}
-text {
-	object {
-		x=165
-		y=203
-		width=30
-		height=13
-	}
-	"basic attribute" {
-		clr=15
-	}
-	textix="Scan"
-	align="horiz. centered"
-}
-"message button" {
-	object {
-		x=195
-		y=199
-		width=21
-		height=20
-	}
-	control {
-		chan="$(P)$(M1):scanParms.LOAD"
-		clr=14
-		bclr=51
-	}
-	label="Ld"
-	press_msg="1"
 }
 "message button" {
 	object {
@@ -704,75 +609,6 @@ text {
 }
 "message button" {
 	object {
-		x=359
-		y=199
-		width=40
-		height=20
-	}
-	control {
-		chan="$(P)allstop.VAL"
-		clr=30
-		bclr=20
-	}
-	label="Abort"
-	press_msg="1"
-}
-"message button" {
-	object {
-		x=337
-		y=199
-		width=21
-		height=20
-	}
-	control {
-		chan="$(P)$(M2):scanParms.GO"
-		clr=14
-		bclr=51
-	}
-	label="Go"
-	press_msg="1"
-}
-rectangle {
-	object {
-		x=285
-		y=197
-		width=116
-		height=24
-	}
-	"basic attribute" {
-		clr=14
-	}
-}
-text {
-	object {
-		x=285
-		y=203
-		width=30
-		height=13
-	}
-	"basic attribute" {
-		clr=15
-	}
-	textix="Scan"
-	align="horiz. centered"
-}
-"message button" {
-	object {
-		x=315
-		y=199
-		width=21
-		height=20
-	}
-	control {
-		chan="$(P)$(M2):scanParms.LOAD"
-		clr=14
-		bclr=51
-	}
-	label="Ld"
-	press_msg="1"
-}
-"message button" {
-	object {
 		x=345
 		y=177
 		width=53
@@ -1166,75 +1002,6 @@ text {
 }
 "message button" {
 	object {
-		x=479
-		y=199
-		width=40
-		height=20
-	}
-	control {
-		chan="$(P)allstop.VAL"
-		clr=30
-		bclr=20
-	}
-	label="Abort"
-	press_msg="1"
-}
-"message button" {
-	object {
-		x=457
-		y=199
-		width=21
-		height=20
-	}
-	control {
-		chan="$(P)$(M3):scanParms.GO"
-		clr=14
-		bclr=51
-	}
-	label="Go"
-	press_msg="1"
-}
-rectangle {
-	object {
-		x=405
-		y=197
-		width=116
-		height=24
-	}
-	"basic attribute" {
-		clr=14
-	}
-}
-text {
-	object {
-		x=405
-		y=203
-		width=30
-		height=13
-	}
-	"basic attribute" {
-		clr=15
-	}
-	textix="Scan"
-	align="horiz. centered"
-}
-"message button" {
-	object {
-		x=435
-		y=199
-		width=21
-		height=20
-	}
-	control {
-		chan="$(P)$(M3):scanParms.LOAD"
-		clr=14
-		bclr=51
-	}
-	label="Ld"
-	press_msg="1"
-}
-"message button" {
-	object {
 		x=465
 		y=177
 		width=53
@@ -1518,32 +1285,32 @@ polyline {
 	object {
 		x=403
 		y=40
-		width=0
-		height=180
+		width=2
+		height=161
 	}
 	"basic attribute" {
 		clr=14
 		width=2
 	}
 	points {
-		(403,40)
-		(403,220)
+		(404,41)
+		(404,200)
 	}
 }
 polyline {
 	object {
 		x=283
 		y=40
-		width=0
-		height=180
+		width=2
+		height=161
 	}
 	"basic attribute" {
 		clr=14
 		width=2
 	}
 	points {
-		(283,40)
-		(283,220)
+		(284,41)
+		(284,200)
 	}
 }
 text {
@@ -1783,21 +1550,6 @@ text {
 	}
 	textix="Frequency"
 }
-"text update" {
-	object {
-		x=390
-		y=245
-		width=116
-		height=20
-	}
-	monitor {
-		chan="$(P)CPSC:FeedbackDone.VAL"
-		clr=54
-		bclr=4
-	}
-	limits {
-	}
-}
 rectangle {
 	object {
 		x=0
@@ -2004,231 +1756,19 @@ text {
 	limits {
 	}
 }
-"text entry" {
+"related display" {
 	object {
-		x=535
-		y=320
-		width=60
+		x=610
+		y=5
+		width=65
 		height=20
 	}
-	control {
-		chan="$(P)$(M1):OpenLoopSteps.VAL"
-		clr=14
-		bclr=51
+	display[0] {
+		label="asynOctet"
+		name="asynOctet.adl"
+		args="P=$(P),R=$(ASYN)"
 	}
-	limits {
-	}
-}
-"message button" {
-	object {
-		x=595
-		y=320
-		width=25
-		height=20
-	}
-	control {
-		chan="$(P)$(M1):StepFwd.PROC"
-		clr=14
-		bclr=51
-	}
-	label=">"
-	press_msg="1"
-}
-"message button" {
-	object {
-		x=510
-		y=320
-		width=25
-		height=20
-	}
-	control {
-		chan="$(P)$(M1):StepRev.PROC"
-		clr=14
-		bclr=51
-	}
-	label="<"
-	press_msg="1"
-}
-"text entry" {
-	object {
-		x=535
-		y=345
-		width=60
-		height=20
-	}
-	control {
-		chan="$(P)$(M2):OpenLoopSteps.VAL"
-		clr=14
-		bclr=51
-	}
-	limits {
-	}
-}
-"message button" {
-	object {
-		x=595
-		y=345
-		width=25
-		height=20
-	}
-	control {
-		chan="$(P)$(M2):StepFwd.PROC"
-		clr=14
-		bclr=51
-	}
-	label=">"
-	press_msg="1"
-}
-"message button" {
-	object {
-		x=510
-		y=345
-		width=25
-		height=20
-	}
-	control {
-		chan="$(P)$(M2):StepRev.PROC"
-		clr=14
-		bclr=51
-	}
-	label="<"
-	press_msg="1"
-}
-"text entry" {
-	object {
-		x=535
-		y=370
-		width=60
-		height=20
-	}
-	control {
-		chan="$(P)$(M3):OpenLoopSteps.VAL"
-		clr=14
-		bclr=51
-	}
-	limits {
-	}
-}
-"message button" {
-	object {
-		x=595
-		y=370
-		width=25
-		height=20
-	}
-	control {
-		chan="$(P)$(M3):StepFwd.PROC"
-		clr=14
-		bclr=51
-	}
-	label=">"
-	press_msg="1"
-}
-"message button" {
-	object {
-		x=510
-		y=370
-		width=25
-		height=20
-	}
-	control {
-		chan="$(P)$(M3):StepRev.PROC"
-		clr=14
-		bclr=51
-	}
-	label="<"
-	press_msg="1"
-}
-text {
-	object {
-		x=510
-		y=300
-		width=130
-		height=15
-	}
-	"basic attribute" {
-		clr=14
-	}
-	textix="Open Loop Move"
-}
-"text update" {
-	object {
-		x=625
-		y=325
-		width=30
-		height=15
-	}
-	monitor {
-		chan="$(P)$(M1):OpenLoopSteps.EGU"
-		clr=54
-		bclr=4
-	}
-	limits {
-	}
-}
-"text update" {
-	object {
-		x=625
-		y=350
-		width=30
-		height=15
-	}
-	monitor {
-		chan="$(P)$(M2):OpenLoopSteps.EGU"
-		clr=54
-		bclr=4
-	}
-	limits {
-	}
-}
-"text update" {
-	object {
-		x=625
-		y=375
-		width=30
-		height=15
-	}
-	monitor {
-		chan="$(P)$(M3):OpenLoopSteps.EGU"
-		clr=54
-		bclr=4
-	}
-	limits {
-	}
-}
-rectangle {
-	object {
-		x=500
-		y=290
-		width=169
-		height=113
-	}
-	"basic attribute" {
-		clr=31
-		fill="outline"
-		width=4
-	}
-	"dynamic attribute" {
-		vis="if not zero"
-		calc="A"
-		chan="$(P)CPSC:FeedbackEnableRBV.VAL"
-	}
-}
-text {
-	object {
-		x=290
-		y=405
-		width=380
-		height=10
-	}
-	"basic attribute" {
-		clr=31
-	}
-	"dynamic attribute" {
-		vis="if not zero"
-		calc="A"
-		chan="$(P)CPSC:FeedbackEnableRBV.VAL"
-	}
-	textix="*Disable feedback to use open loop moves"
-	align="horiz. right"
+	clr=0
+	bclr=19
+	label="-asyn"
 }

@@ -1,13 +1,13 @@
 
 file {
-	name="cpsc_axis_plot.adl"
+	name="/home/beams0/NMARKS/devel/polar/jpe-cpsc/motorCpsc/cpscApp/op/adl/cpsc_axis_plot.adl"
 	version=030111
 }
 display {
 	object {
-		x=3048
-		y=504
-		width=400
+		x=3038
+		y=496
+		width=600
 		height=400
 	}
 	clr=14
@@ -91,7 +91,7 @@ display {
 	object {
 		x=0
 		y=0
-		width=400
+		width=600
 		height=400
 	}
 	plotcom {

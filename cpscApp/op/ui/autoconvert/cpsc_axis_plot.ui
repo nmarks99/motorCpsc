@@ -4,9 +4,9 @@
 <widget class="QMainWindow" name="MainWindow">
     <property name="geometry">
         <rect>
-            <x>3048</x>
-            <y>504</y>
-            <width>400</width>
+            <x>3038</x>
+            <y>496</y>
+            <width>600</width>
             <height>400</height>
         </rect>
     </property>
@@ -115,7 +115,7 @@ caMenu{
                 <rect>
                     <x>0</x>
                     <y>0</y>
-                    <width>400</width>
+                    <width>600</width>
                     <height>400</height>
                 </rect>
             </property>

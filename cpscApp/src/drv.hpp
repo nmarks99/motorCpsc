@@ -36,6 +36,7 @@ class epicsShareClass CpscMotorAxis : public asynMotorAxis {
   private:
     bool poll_course(int position_nm, std::chrono::steady_clock::time_point now);
     bool poll_fine(int position_nm, std::chrono::steady_clock::time_point now);
+    bool poll_fine_bsearch(int position_nm, std::chrono::steady_clock::time_point now);
 
     CpscMotorController* pC_;
     int drive_slot_;
@@ -72,11 +73,15 @@ class epicsShareClass CpscMotorAxis : public asynMotorAxis {
     } pid_state_;
 
     // Tracks state for fine (scanning) motion
-    enum class FineState {WaitMin, WaitMax};
+    enum class FineState { WaitMin, WaitMax, Scan };
     struct FineStateData {
         FineState state = FineState::WaitMin;
         int pos_min = 0; // nm at SDC_MIN
         int pos_max = 0; // nm at SDC_MAX
+        int sdc_low = SDC_MIN;
+        int sdc_high = SDC_MAX;
+        int sdc_mid = 0;
+        bool inverted = false;
         std::chrono::steady_clock::time_point settle_start_time{};
     } fine_state_;
 

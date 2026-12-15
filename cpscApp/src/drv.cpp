@@ -344,6 +344,38 @@ bool CpscMotorAxis::poll_course(int position_nm, std::chrono::steady_clock::time
     return done;
 }
 
+bool CpscMotorAxis::poll_fine_bsearch(int position_nm, std::chrono::steady_clock::time_point now) {
+    int error = move_params_.target - position_nm;
+    if (std::abs(error) <= fine_threshold_) {
+        printf("Fine move complete: pos=%d nm, target=%d nm, sdc=%d\n", position_nm, move_params_.target,
+               fine_state_.sdc_mid);
+        move_state_ = MoveState::Done;
+        last_pos_ = position_nm;
+        return true;
+    }
+
+    bool move_up = fine_state_.inverted ? (error < 0) : (error > 0);
+    if (move_up) {
+        fine_state_.sdc_low = fine_state_.sdc_mid + 1;
+    } else {
+        fine_state_.sdc_high = fine_state_.sdc_mid - 1;
+    }
+
+    if (fine_state_.sdc_low > fine_state_.sdc_high) {
+        printf("Fine binary search exhausted: pos=%d nm, target=%d nm, error=%d nm, sdc=%d\n", position_nm,
+               move_params_.target, error, fine_state_.sdc_mid);
+        move_state_ = MoveState::Done;
+        last_pos_ = position_nm;
+        return true;
+    }
+
+    fine_state_.sdc_mid = (fine_state_.sdc_low + fine_state_.sdc_high) / 2;
+    sprintf(pC_->outString_, "SDC %d %d", scanner_slot_, fine_state_.sdc_mid);
+    pC_->writeReadController();
+    fine_state_.settle_start_time = now;
+    return false;
+}
+
 bool CpscMotorAxis::poll_fine(int position_nm, std::chrono::steady_clock::time_point now) {
     bool done = false;
     // First wait for motion from SDC command to settle
@@ -363,13 +395,29 @@ bool CpscMotorAxis::poll_fine(int position_nm, std::chrono::steady_clock::time_p
             auto [low, high] = std::minmax(fine_state_.pos_min, fine_state_.pos_max);
             if (move_params_.target >= low && move_params_.target <= high) {
                 printf("Target %d is reachable. SDC range [%d, %d]\n", move_params_.target, low, high);
+                if (std::abs(move_params_.target - position_nm) <= fine_threshold_) {
+                    move_state_ = MoveState::Done;
+                    done = true;
+                    last_pos_ = position_nm;
+                } else {
+                    fine_state_.inverted = (fine_state_.pos_max < fine_state_.pos_min);
+                    fine_state_.sdc_low = SDC_MIN;
+                    fine_state_.sdc_high = SDC_MAX;
+                    fine_state_.sdc_mid = (fine_state_.sdc_low + fine_state_.sdc_high) / 2;
+                    sprintf(pC_->outString_, "SDC %d %d", scanner_slot_, fine_state_.sdc_mid);
+                    pC_->writeReadController();
+                    fine_state_.settle_start_time = now;
+                    fine_state_.state = FineState::Scan;
+                }
             } else {
                 printf("Cannot reach target %d with scanner. SDC range [%d, %d]\n",
                        move_params_.target, low, high);
+                move_state_ = MoveState::Done;
+                done = true;
+                last_pos_ = position_nm;
             }
-            move_state_ = MoveState::Done;
-            done = true;
-            last_pos_ = position_nm;
+        } else if (fine_state_.state == FineState::Scan) {
+            done = poll_fine_bsearch(position_nm, now);
         }
     }
     return done;

@@ -1,12 +1,9 @@
 #include <algorithm>
-#include <cmath>
-#include <iterator>
-#include <sstream>
-#include <string>
-#include <vector>
 #include <array>
 #include <charconv>
+#include <cmath>
 #include <optional>
+#include <string>
 
 #include <asynOctetSyncIO.h>
 #include <epicsExport.h>
@@ -15,7 +12,7 @@
 
 #include "drv.hpp"
 
-constexpr int DRIVER_RESOLUTION = 1e9;   // controller reports in meters with nanometer precision
+constexpr int DRIVER_RESOLUTION = 1e9; // controller reports in meters with nanometer precision
 
 CpscMotorController::CpscMotorController(const char* portName, const char* CpscMotorPortName, int numAxes,
                                          double movingPollPeriod, double idlePollPeriod)
@@ -40,7 +37,8 @@ CpscMotorController::CpscMotorController(const char* portName, const char* CpscM
     createParam("MOVE_TIMEOUT", asynParamFloat64, &moveTimeoutId_);
 
     if (numAxes > 6 || numAxes <= 0) {
-        asynPrint(this->pasynUserSelf, ASYN_TRACE_ERROR, "numAxes must be between 1-6 (Requested %d)\n", numAxes);
+        asynPrint(this->pasynUserSelf, ASYN_TRACE_ERROR, "numAxes must be between 1-6 (Requested %d)\n",
+                  numAxes);
         return;
     }
 
@@ -78,9 +76,9 @@ extern "C" int CpscMotorCreateController(const char* portName, const char* CpscM
 void CpscMotorController::report(FILE* fp, int level) {
     // "dbior" from iocsh can be useful to see what's going on here
     fprintf(fp, "CPSC Motor Controller driver %s\n", this->portName);
-    fprintf(fp, "    numAxes=%d\n", numAxes_);
-    fprintf(fp, "    moving poll period=%f\n", movingPollPeriod_);
-    fprintf(fp, "    idle poll period=%f\n", idlePollPeriod_);
+    fprintf(fp, "    numAxes = %d\n", numAxes_);
+    fprintf(fp, "    Moving poll period = %f sec\n", movingPollPeriod_);
+    fprintf(fp, "    Idle poll period = %f sec\n", idlePollPeriod_);
 
     // Call the base class method
     asynMotorController::report(fp, level);
@@ -99,9 +97,7 @@ std::optional<std::array<double, 3>> parse_pgva(std::string_view str) {
     for (auto& value : result) {
         auto pos = str.find(',');
         auto token = str.substr(0, pos);
-        auto [ptr, ec] = std::from_chars(
-            token.data(), token.data() + token.size(), value
-        );
+        auto [ptr, ec] = std::from_chars(token.data(), token.data() + token.size(), value);
         if (ec != std::errc{} || ptr != token.data() + token.size())
             return std::nullopt;
         if (&value != &result.back()) {
@@ -130,14 +126,12 @@ asynStatus CpscMotorController::poll() {
         int rsm_slot = slot_idx + 1;
 
         // If all RSM channels are assigned to an axis
-        bool all_assigned = std::all_of(channels.begin(), channels.end(),
-                                        [](CpscMotorAxis* p) { return p != nullptr; });
+        bool all_assigned =
+            std::all_of(channels.begin(), channels.end(), [](CpscMotorAxis* p) { return p != nullptr; });
 
         if (all_assigned) {
-            sprintf(outString_, "PGVA %d %s %s %s", rsm_slot,
-                    channels[0]->stage_name_.c_str(),
-                    channels[1]->stage_name_.c_str(),
-                    channels[2]->stage_name_.c_str());
+            sprintf(outString_, "PGVA %d %s %s %s", rsm_slot, channels[0]->stage_name_.c_str(),
+                    channels[1]->stage_name_.c_str(), channels[2]->stage_name_.c_str());
             if (writeReadController() != asynSuccess) {
                 for (auto* paxis : channels) {
                     paxis->poll_status_ = asynError;
@@ -187,13 +181,15 @@ asynStatus CpscMotorController::poll() {
 }
 
 CpscMotorAxis::CpscMotorAxis(CpscMotorController* pC, int axisNo, int drive_slot, int rsm_slot,
-                             int rsm_channel, const char* stage_name)
+                             int rsm_channel, int scanner_slot, const char* stage_name)
     : asynMotorAxis(pC, axisNo), pC_(pC), drive_slot_(drive_slot), rsm_slot_(rsm_slot),
-      rsm_channel_(rsm_channel), stage_name_(stage_name) {
+      rsm_channel_(rsm_channel), scanner_slot_(scanner_slot), stage_name_(stage_name) {
 
     if (rsm_slot_ >= 1 && rsm_slot_ <= CpscMotorController::MAX_SLOTS && rsm_channel_ >= 1 &&
         rsm_channel_ <= CpscMotorController::RSM_CHANNELS) {
         pC_->rsm_groups_[rsm_slot_ - 1].channels[rsm_channel_ - 1] = this;
+    } else {
+        asynPrint(pasynUser_, ASYN_TRACE_ERROR, "Invalid RSM slot %d\n", rsm_slot_);
     }
 
     setIntegerParam(pC_->motorStatusHasEncoder_, 1);
@@ -209,16 +205,38 @@ CpscMotorAxis::CpscMotorAxis(CpscMotorController* pC, int axisNo, int drive_slot
 
 void CpscMotorAxis::report(FILE* fp, int level) {
     if (level > 0) {
-        fprintf(fp, "  Axis #%d, drive_slot=%d, rsm_slot=%d, rsm_channel=%d, stage=%s\n",
-                axisNo_, drive_slot_, rsm_slot_, rsm_channel_, stage_name_.c_str());
+        std::string msg =
+            "    Axis #%d:\n"
+            "      Stage = %s\n"
+            "      Drive slot = %d\n"
+            "      RSM slot = %d\n"
+            "      RSM channel = %d\n"
+            "      Scanner slot = %d\n";
+        fprintf(fp, msg.c_str(),
+                axisNo_, stage_name_.c_str(), drive_slot_, rsm_slot_, rsm_channel_, scanner_slot_);
     }
     asynMotorAxis::report(fp, level);
 }
 
+asynStatus CpscMotorAxis::setClosedLoop(bool closed_loop) {
+    setIntegerParam(pC_->motorStatusPowerOn_, closed_loop ? 1 : 0);
+    callParamCallbacks();
+    return asynSuccess;
+}
+
 asynStatus CpscMotorAxis::stop(double acceleration) {
+    asynStatus asyn_status = asynSuccess;
     move_state_ = MoveState::Done;
+
     sprintf(pC_->outString_, "STP %d", drive_slot_);
-    return pC_->writeReadController();
+    pC_->writeReadController();
+
+    if (scanner_slot_ != 0 && drive_slot_ != scanner_slot_) {
+        sprintf(pC_->outString_, "STP %d", scanner_slot_);
+        pC_->writeReadController();
+    }
+
+    return asyn_status;
 }
 
 asynStatus CpscMotorAxis::move(double position, int relative, double min_velocity, double max_velocity,
@@ -230,20 +248,45 @@ asynStatus CpscMotorAxis::move(double position, int relative, double min_velocit
     pC_->getIntegerParam(axisNo_, pC_->stepSizeId_, &move_params_.rss);
     pC_->getDoubleParam(axisNo_, pC_->driveFactorId_, &move_params_.df);
 
-    printf("CpscMotorAxis::move()\n");
-    printf("Target(nm): %d\n", move_params_.target);
-    printf("Temp: %d\n", move_params_.temp);
-    printf("Freq: %d\n", move_params_.freq);
-    printf("Step size: %d\n", move_params_.rss);
-    printf("Drive factor: %lf\n\n", move_params_.df);
+    int cnen = 0;
+    pC_->getIntegerParam(axisNo_, pC_->motorClosedLoop_, &cnen);
 
-    auto now = std::chrono::steady_clock::now();
-    move_start_time_ = now;
-    pid_state_ = PidState{};
-    pid_state_.last_update_time = now;
+    double position_now = 0.0;
+    pC_->getDoubleParam(axisNo_, pC_->motorPosition_, &position_now);
+    int error_nm = std::abs(static_cast<int>(position_now - position));
 
-    setIntegerParam(pC_->motorStatusProblem_, 0);
-    move_state_ = MoveState::Course;
+    if (error_nm >= course_threshold_) {
+        printf("Starting course motion\n");
+        auto now = std::chrono::steady_clock::now();
+        move_start_time_ = now;
+        pid_state_ = PidState{};
+        pid_state_.last_update_time = now;
+        setIntegerParam(pC_->motorStatusProblem_, 0);
+        move_state_ = MoveState::Course;
+    } else {
+        if (!cnen) {
+            printf("motor record's .CNEN must be 1 to enable scanning motion\n");
+            return asynSuccess;
+        }
+        if (scanner_slot_ <= 0) {
+            printf("No piezo scanner for this axis\n");
+            return asynSuccess;
+        }
+        if (error_nm >= fine_threshold_) {
+            printf("Starting scanning motion\n");
+            auto now = std::chrono::steady_clock::now();
+            move_start_time_ = now;
+            fine_state_ = FineStateData{};
+            fine_state_.state = FineState::WaitMin;
+            fine_state_.settle_start_time = now;
+            sprintf(pC_->outString_, "SDC %d %d", scanner_slot_, SDC_MIN);
+            pC_->writeReadController();
+            setIntegerParam(pC_->motorStatusProblem_, 0);
+            move_state_ = MoveState::Fine;
+        } else {
+            printf("Error is too small to correct: %d nm\n", error_nm);
+        }
+    }
 
     return asynSuccess;
 }
@@ -292,6 +335,9 @@ asynStatus CpscMotorAxis::poll(bool* moving) {
     pC_->getDoubleParam(axisNo_, pC_->motorPosition_, &position_nm_double);
     int position_nm = static_cast<int>(position_nm_double);
 
+    pC_->getIntegerParam(axisNo_, pC_->courseThreshId_, &course_threshold_);
+    pC_->getIntegerParam(axisNo_, pC_->fineThreshId_, &fine_threshold_);
+
     int done = 1;
     if (move_state_ == MoveState::Done) {
         // Determine if moving with position delta and configurable deadband
@@ -305,47 +351,89 @@ asynStatus CpscMotorAxis::poll(bool* moving) {
         }
         last_pos_ = position_nm;
         first_poll_ = false;
-    } else if (move_state_ == MoveState::Course) {
+    } else {
         done = 0;
 
         int error = move_params_.target - position_nm;
-        int course_threshold = 0;
-        pC_->getIntegerParam(axisNo_, pC_->courseThreshId_, &course_threshold);
 
         auto now = std::chrono::steady_clock::now();
         double move_timeout = DEFAULT_MOVE_TIMEOUT;
         pC_->getDoubleParam(axisNo_, pC_->moveTimeoutId_, &move_timeout);
         double elapsed = std::chrono::duration<double>(now - move_start_time_).count();
 
-        if (std::abs(error) <= course_threshold) {
-            move_state_ = MoveState::Done;
-            last_pos_ = position_nm;
-            done = 1;
-        } else if (move_timeout > 0.0 && elapsed > move_timeout) {
-            sprintf(pC_->outString_, "STP %d", drive_slot_);
-            pC_->writeReadController();
-            move_state_ = MoveState::Done;
-            last_pos_ = position_nm;
-            setIntegerParam(pC_->motorStatusProblem_, 1);
-            done = 1;
-        } else {
-            int max_steps = DEFAULT_MAX_STEPS;
-            pC_->getIntegerParam(axisNo_, pC_->maxStepsId_, &max_steps);
-            max_steps = std::clamp(max_steps, 1, CONTROLLER_MAX_STEPS);
+        if (move_state_ == MoveState::Course) {
+            if (std::abs(error) <= course_threshold_) {
+                move_state_ = MoveState::Done;
+                last_pos_ = position_nm;
+                done = 1;
+            } else if (move_timeout > 0.0 && elapsed > move_timeout) {
+                sprintf(pC_->outString_, "STP %d", drive_slot_);
+                pC_->writeReadController();
+                move_state_ = MoveState::Done;
+                last_pos_ = position_nm;
+                setIntegerParam(pC_->motorStatusProblem_, 1);
+                done = 1;
+            } else {
+                int max_steps = DEFAULT_MAX_STEPS;
+                pC_->getIntegerParam(axisNo_, pC_->maxStepsId_, &max_steps);
+                max_steps = std::clamp(max_steps, 1, CONTROLLER_MAX_STEPS);
 
-            double u = compute_pid(error, now, static_cast<double>(max_steps));
-            int dir = (u != 0.0) ? (u > 0.0 ? 1 : 0) : (error > 0 ? 1 : 0);
-            int usteps = std::clamp(static_cast<int>(std::abs(std::lround(u))), 1, max_steps);
+                double u = compute_pid(error, now, static_cast<double>(max_steps));
+                int dir = (u != 0.0) ? (u > 0.0 ? 1 : 0) : (error > 0 ? 1 : 0);
+                int usteps = std::clamp(static_cast<int>(std::abs(std::lround(u))), 1, max_steps);
 
-            sprintf(pC_->outString_, "MOV %d %d %d %d %d %d %s %.1f", drive_slot_, dir,
-                    move_params_.freq, move_params_.rss, usteps, move_params_.temp,
-                    stage_name_.c_str(), move_params_.df);
-            pC_->writeReadController();
+                sprintf(pC_->outString_, "MOV %d %d %d %d %d %d %s %.1f", drive_slot_, dir, move_params_.freq,
+                        move_params_.rss, usteps, move_params_.temp, stage_name_.c_str(), move_params_.df);
+                pC_->writeReadController();
+            }
+
+        } else if (move_state_ == MoveState::Fine) {
+            if (move_timeout > 0.0 && elapsed > move_timeout) {
+                printf("Scanning motion timed out\n");
+                done = 1;
+                move_state_ = MoveState::Done;
+                last_pos_ = position_nm;
+                setIntegerParam(pC_->motorStatusProblem_, 1);
+                sprintf(pC_->outString_, "STP %d", scanner_slot_);
+                pC_->writeReadController();
+            } else {
+                // First wait for motion from SDC command to settle
+                auto settle_elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - fine_state_.settle_start_time);
+                if (settle_elapsed_ms.count() >= SDC_SETTLE_TIME) {
+                    // Motion has settled
+                    if (fine_state_.state == FineState::WaitMin) {
+                        // Save current position; send the SDC command to max value and wait
+                        fine_state_.pos_min = position_nm;
+                        sprintf(pC_->outString_, "SDC %d %d", scanner_slot_, SDC_MAX);
+                        pC_->writeReadController();
+                        fine_state_.settle_start_time = now;
+                        fine_state_.state = FineState::WaitMax;
+                    } else if (fine_state_.state == FineState::WaitMax) {
+                        // Save current position; check if target is within scan range.
+                        fine_state_.pos_max = position_nm;
+                        auto [low, high] = std::minmax(fine_state_.pos_min, fine_state_.pos_max);
+                        if (move_params_.target >= low && move_params_.target <= high) {
+                            printf("Target %d is reachable. SDC range [%d, %d]\n", move_params_.target, low, high);
+                        } else {
+                            printf("Cannot reach target %d with scanner. SDC range [%d, %d]\n",
+                                   move_params_.target, low, high);
+                        }
+                        move_state_ = MoveState::Done;
+                        done = 1;
+                        last_pos_ = position_nm;
+                    }
+                    // TODO:
+                    // else if (fine_state_.state == FineState::Scan) {
+                        // if (std::abs(error) <= fine_threshold_) {
+                            // done = 1;
+                            // move_state_ = MoveState::Done;
+                            // last_pos_ = position_nm;
+                        // }
+                    // }
+                }
+            }
         }
 
-    } else if (move_state_ == MoveState::Fine){
-        done = 0;
-        // TODO: implement this later, only if CNEN = 1
     }
 
     *moving = !done;
@@ -357,7 +445,7 @@ asynStatus CpscMotorAxis::poll(bool* moving) {
 }
 
 extern "C" int CpscMotorCreateAxis(const char* ctrl_port, int axis_num, int drive_slot, int rsm_slot,
-                                   int rsm_channel, const char* stage_name) {
+                                   int rsm_channel, int scanner_slot, const char* stage_name) {
     CpscMotorController* pC;
     pC = (CpscMotorController*)findAsynPortDriver(ctrl_port);
     if (!pC) {
@@ -368,6 +456,10 @@ extern "C" int CpscMotorCreateAxis(const char* ctrl_port, int axis_num, int driv
         printf("CpscMotorCreateAxis: Error: drive_slot must be 1-6 (got %d)\n", drive_slot);
         return asynError;
     }
+    if (scanner_slot < 0 || scanner_slot > 6) {
+        printf("CpscMotorCreateAxis: Error: scanner_slot must be 0-6 (got %d)\n", scanner_slot);
+        return asynError;
+    }
     if (rsm_slot < 1 || rsm_slot > 6 || rsm_channel < 1 || rsm_channel > 3) {
         printf("CpscMotorCreateAxis: Error: valid RSM slot (1-6) and channel (1-3) required "
                "(got slot=%d, channel=%d); open-loop operation without an RSM is not supported\n",
@@ -375,7 +467,7 @@ extern "C" int CpscMotorCreateAxis(const char* ctrl_port, int axis_num, int driv
         return asynError;
     }
     pC->lock();
-    new CpscMotorAxis(pC, axis_num, drive_slot, rsm_slot, rsm_channel, stage_name);
+    new CpscMotorAxis(pC, axis_num, drive_slot, rsm_slot, rsm_channel, scanner_slot, stage_name);
     pC->unlock();
     return asynSuccess;
 }
@@ -406,14 +498,16 @@ static const iocshArg CpscMotorCreateAxisArg1 = {"Axis number", iocshArgInt};
 static const iocshArg CpscMotorCreateAxisArg2 = {"Drive slot (1-6)", iocshArgInt};
 static const iocshArg CpscMotorCreateAxisArg3 = {"RSM slot (1-6)", iocshArgInt};
 static const iocshArg CpscMotorCreateAxisArg4 = {"RSM channel (1-3)", iocshArgInt};
-static const iocshArg CpscMotorCreateAxisArg5 = {"Stage name", iocshArgString};
+static const iocshArg CpscMotorCreateAxisArg5 = {"Scanner slot (1-6)", iocshArgInt};
+static const iocshArg CpscMotorCreateAxisArg6 = {"Stage name", iocshArgString};
 static const iocshArg* const CpscMotorCreateAxisArgs[] = {
-    &CpscMotorCreateAxisArg0, &CpscMotorCreateAxisArg1, &CpscMotorCreateAxisArg2,
-    &CpscMotorCreateAxisArg3, &CpscMotorCreateAxisArg4, &CpscMotorCreateAxisArg5};
-static const iocshFuncDef CpscMotorCreateAxisDef = {"CpscMotorCreateAxis", 6, CpscMotorCreateAxisArgs};
+    &CpscMotorCreateAxisArg0, &CpscMotorCreateAxisArg1, &CpscMotorCreateAxisArg2, &CpscMotorCreateAxisArg3,
+    &CpscMotorCreateAxisArg4, &CpscMotorCreateAxisArg5, &CpscMotorCreateAxisArg6};
+static const iocshFuncDef CpscMotorCreateAxisDef = {"CpscMotorCreateAxis", 7, CpscMotorCreateAxisArgs};
 
 static void CpscMotorCreateAxisCallFunc(const iocshArgBuf* args) {
-    CpscMotorCreateAxis(args[0].sval, args[1].ival, args[2].ival, args[3].ival, args[4].ival, args[5].sval);
+    CpscMotorCreateAxis(args[0].sval, args[1].ival, args[2].ival, args[3].ival, args[4].ival, args[5].ival,
+                        args[6].sval);
 }
 
 static void CpscMotorRegister(void) {

@@ -34,6 +34,9 @@ class epicsShareClass CpscMotorAxis : public asynMotorAxis {
     asynStatus setClosedLoop(bool closed_loop) override;
 
   private:
+    bool poll_course(int position_nm, std::chrono::steady_clock::time_point now);
+    bool poll_fine(int position_nm, std::chrono::steady_clock::time_point now);
+
     CpscMotorController* pC_;
     int drive_slot_;
     int rsm_slot_;
@@ -99,7 +102,6 @@ class epicsShareClass CpscMotorController : public asynMotorController {
 
     // Represents a single 3-channel RSM module with pointers to the CpscMotorAxis's
     // that are connected to each channel.
-    // FIX: could this be a flat struct with three CpscMotorAxis* members?
     struct RsmGroup {
         std::array<CpscMotorAxis*, RSM_CHANNELS> channels{nullptr, nullptr, nullptr};
     };

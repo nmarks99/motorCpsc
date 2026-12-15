@@ -218,12 +218,16 @@ void CpscMotorAxis::report(FILE* fp, int level) {
     asynMotorAxis::report(fp, level);
 }
 
+// The motor record's .CNEN is used by this driver to
+// select if fine piezo scanning motion will be used.
 asynStatus CpscMotorAxis::setClosedLoop(bool closed_loop) {
     setIntegerParam(pC_->motorStatusPowerOn_, closed_loop ? 1 : 0);
     callParamCallbacks();
     return asynSuccess;
 }
 
+// Stops the axis. If there is a scanning piezo
+// associated with this axis, stops that too.
 asynStatus CpscMotorAxis::stop(double acceleration) {
     asynStatus asyn_status = asynSuccess;
     move_state_ = MoveState::Done;
@@ -256,7 +260,6 @@ asynStatus CpscMotorAxis::move(double position, int relative, double min_velocit
     int error_nm = std::abs(static_cast<int>(position_now - position));
 
     if (error_nm >= course_threshold_) {
-        printf("Starting course motion\n");
         auto now = std::chrono::steady_clock::now();
         move_start_time_ = now;
         pid_state_ = PidState{};
@@ -265,15 +268,12 @@ asynStatus CpscMotorAxis::move(double position, int relative, double min_velocit
         move_state_ = MoveState::Course;
     } else {
         if (!cnen) {
-            printf("motor record's .CNEN must be 1 to enable scanning motion\n");
             return asynSuccess;
         }
         if (scanner_slot_ <= 0) {
-            printf("No piezo scanner for this axis\n");
             return asynSuccess;
         }
         if (error_nm >= fine_threshold_) {
-            printf("Starting scanning motion\n");
             auto now = std::chrono::steady_clock::now();
             move_start_time_ = now;
             fine_state_ = FineStateData{};
@@ -283,8 +283,6 @@ asynStatus CpscMotorAxis::move(double position, int relative, double min_velocit
             pC_->writeReadController();
             setIntegerParam(pC_->motorStatusProblem_, 0);
             move_state_ = MoveState::Fine;
-        } else {
-            printf("Error is too small to correct: %d nm\n", error_nm);
         }
     }
 
@@ -322,6 +320,61 @@ double CpscMotorAxis::compute_pid(int error, std::chrono::steady_clock::time_poi
     return p_term + i_term + d_term;
 }
 
+bool CpscMotorAxis::poll_course(int position_nm, std::chrono::steady_clock::time_point now) {
+    bool done = false;
+    int error = move_params_.target - position_nm;
+    if (std::abs(error) <= course_threshold_) {
+        move_state_ = MoveState::Done;
+        last_pos_ = position_nm;
+        done = true;
+    } else {
+        int max_steps = DEFAULT_MAX_STEPS;
+        pC_->getIntegerParam(axisNo_, pC_->maxStepsId_, &max_steps);
+        max_steps = std::clamp(max_steps, 1, CONTROLLER_MAX_STEPS);
+
+        double u = compute_pid(error, now, static_cast<double>(max_steps));
+        int dir = (u != 0.0) ? (u > 0.0 ? 1 : 0) : (error > 0 ? 1 : 0);
+        int usteps = std::clamp(static_cast<int>(std::abs(std::lround(u))), 1, max_steps);
+
+        sprintf(pC_->outString_, "MOV %d %d %d %d %d %d %s %.1f", drive_slot_, dir, move_params_.freq,
+                move_params_.rss, usteps, move_params_.temp, stage_name_.c_str(), move_params_.df);
+        pC_->writeReadController();
+    }
+
+    return done;
+}
+
+bool CpscMotorAxis::poll_fine(int position_nm, std::chrono::steady_clock::time_point now) {
+    bool done = false;
+    // First wait for motion from SDC command to settle
+    auto settle_elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - fine_state_.settle_start_time);
+    if (settle_elapsed_ms.count() >= SDC_SETTLE_TIME) {
+        // Motion has settled
+        if (fine_state_.state == FineState::WaitMin) {
+            // Save current position; send the SDC command to max value and wait
+            fine_state_.pos_min = position_nm;
+            sprintf(pC_->outString_, "SDC %d %d", scanner_slot_, SDC_MAX);
+            pC_->writeReadController();
+            fine_state_.settle_start_time = now;
+            fine_state_.state = FineState::WaitMax;
+        } else if (fine_state_.state == FineState::WaitMax) {
+            // Save current position; check if target is within scan range.
+            fine_state_.pos_max = position_nm;
+            auto [low, high] = std::minmax(fine_state_.pos_min, fine_state_.pos_max);
+            if (move_params_.target >= low && move_params_.target <= high) {
+                printf("Target %d is reachable. SDC range [%d, %d]\n", move_params_.target, low, high);
+            } else {
+                printf("Cannot reach target %d with scanner. SDC range [%d, %d]\n",
+                       move_params_.target, low, high);
+            }
+            move_state_ = MoveState::Done;
+            done = true;
+            last_pos_ = position_nm;
+        }
+    }
+    return done;
+}
+
 asynStatus CpscMotorAxis::poll(bool* moving) {
     if (poll_status_ != asynSuccess) {
         setIntegerParam(pC_->motorStatusCommsError_, 1);
@@ -354,84 +407,20 @@ asynStatus CpscMotorAxis::poll(bool* moving) {
     } else {
         done = 0;
 
-        int error = move_params_.target - position_nm;
-
         auto now = std::chrono::steady_clock::now();
         double move_timeout = DEFAULT_MOVE_TIMEOUT;
         pC_->getDoubleParam(axisNo_, pC_->moveTimeoutId_, &move_timeout);
         double elapsed = std::chrono::duration<double>(now - move_start_time_).count();
 
-        if (move_state_ == MoveState::Course) {
-            if (std::abs(error) <= course_threshold_) {
-                move_state_ = MoveState::Done;
-                last_pos_ = position_nm;
-                done = 1;
-            } else if (move_timeout > 0.0 && elapsed > move_timeout) {
-                sprintf(pC_->outString_, "STP %d", drive_slot_);
-                pC_->writeReadController();
-                move_state_ = MoveState::Done;
-                last_pos_ = position_nm;
-                setIntegerParam(pC_->motorStatusProblem_, 1);
-                done = 1;
-            } else {
-                int max_steps = DEFAULT_MAX_STEPS;
-                pC_->getIntegerParam(axisNo_, pC_->maxStepsId_, &max_steps);
-                max_steps = std::clamp(max_steps, 1, CONTROLLER_MAX_STEPS);
-
-                double u = compute_pid(error, now, static_cast<double>(max_steps));
-                int dir = (u != 0.0) ? (u > 0.0 ? 1 : 0) : (error > 0 ? 1 : 0);
-                int usteps = std::clamp(static_cast<int>(std::abs(std::lround(u))), 1, max_steps);
-
-                sprintf(pC_->outString_, "MOV %d %d %d %d %d %d %s %.1f", drive_slot_, dir, move_params_.freq,
-                        move_params_.rss, usteps, move_params_.temp, stage_name_.c_str(), move_params_.df);
-                pC_->writeReadController();
-            }
-
+        if (move_timeout > 0.0 && elapsed > move_timeout) {
+            stop(0);
+            last_pos_ = position_nm;
+            setIntegerParam(pC_->motorStatusProblem_, 1);
+            done = 1;
+        } else if (move_state_ == MoveState::Course) {
+            done = poll_course(position_nm, now);
         } else if (move_state_ == MoveState::Fine) {
-            if (move_timeout > 0.0 && elapsed > move_timeout) {
-                printf("Scanning motion timed out\n");
-                done = 1;
-                move_state_ = MoveState::Done;
-                last_pos_ = position_nm;
-                setIntegerParam(pC_->motorStatusProblem_, 1);
-                sprintf(pC_->outString_, "STP %d", scanner_slot_);
-                pC_->writeReadController();
-            } else {
-                // First wait for motion from SDC command to settle
-                auto settle_elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - fine_state_.settle_start_time);
-                if (settle_elapsed_ms.count() >= SDC_SETTLE_TIME) {
-                    // Motion has settled
-                    if (fine_state_.state == FineState::WaitMin) {
-                        // Save current position; send the SDC command to max value and wait
-                        fine_state_.pos_min = position_nm;
-                        sprintf(pC_->outString_, "SDC %d %d", scanner_slot_, SDC_MAX);
-                        pC_->writeReadController();
-                        fine_state_.settle_start_time = now;
-                        fine_state_.state = FineState::WaitMax;
-                    } else if (fine_state_.state == FineState::WaitMax) {
-                        // Save current position; check if target is within scan range.
-                        fine_state_.pos_max = position_nm;
-                        auto [low, high] = std::minmax(fine_state_.pos_min, fine_state_.pos_max);
-                        if (move_params_.target >= low && move_params_.target <= high) {
-                            printf("Target %d is reachable. SDC range [%d, %d]\n", move_params_.target, low, high);
-                        } else {
-                            printf("Cannot reach target %d with scanner. SDC range [%d, %d]\n",
-                                   move_params_.target, low, high);
-                        }
-                        move_state_ = MoveState::Done;
-                        done = 1;
-                        last_pos_ = position_nm;
-                    }
-                    // TODO:
-                    // else if (fine_state_.state == FineState::Scan) {
-                        // if (std::abs(error) <= fine_threshold_) {
-                            // done = 1;
-                            // move_state_ = MoveState::Done;
-                            // last_pos_ = position_nm;
-                        // }
-                    // }
-                }
-            }
+            done = poll_fine(position_nm, now);
         }
 
     }

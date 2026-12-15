@@ -35,11 +35,11 @@ record(longout, "$(P)$(M):MovingDeadband") {
     field(EGU, "nm")
 }
 
-record(longout, "$(P)$(M):CourseThreshold") {
+record(longout, "$(P)$(M):CoarseThreshold") {
     field(DTYP, "asynInt32")
     field(VAL, 3000)
     field(PINI, "YES")
-    field(OUT, "@asyn($(PORT),$(ADDR),$(TIMEOUT=1))COURSE_THRESH")
+    field(OUT, "@asyn($(PORT),$(ADDR),$(TIMEOUT=1))COARSE_THRESH")
     field(EGU, "nm")
 }
 

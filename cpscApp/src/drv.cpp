@@ -31,7 +31,7 @@ CpscMotorController::CpscMotorController(const char* portName, const char* CpscM
     createParam("DRIVE_FACTOR", asynParamFloat64, &driveFactorId_);
     createParam("STEP_SIZE", asynParamInt32, &stepSizeId_);
     createParam("MOVING_DEADBAND", asynParamInt32, &movingDeadbandId_);
-    createParam("COURSE_THRESH", asynParamInt32, &courseThreshId_);
+    createParam("COARSE_THRESH", asynParamInt32, &coarseThreshId_);
     createParam("FINE_THRESH", asynParamInt32, &fineThreshId_);
     createParam("MAX_STEPS", asynParamInt32, &maxStepsId_);
     createParam("MOVE_TIMEOUT", asynParamFloat64, &moveTimeoutId_);
@@ -259,13 +259,13 @@ asynStatus CpscMotorAxis::move(double position, int relative, double min_velocit
     pC_->getDoubleParam(axisNo_, pC_->motorPosition_, &position_now);
     int error_nm = std::abs(static_cast<int>(position_now - position));
 
-    if (error_nm >= course_threshold_) {
+    if (error_nm >= coarse_threshold_) {
         auto now = std::chrono::steady_clock::now();
         move_start_time_ = now;
         pid_state_ = PidState{};
         pid_state_.last_update_time = now;
         setIntegerParam(pC_->motorStatusProblem_, 0);
-        move_state_ = MoveState::Course;
+        move_state_ = MoveState::coarse;
     } else {
         if (!cnen) {
             return asynSuccess;
@@ -320,10 +320,10 @@ double CpscMotorAxis::compute_pid(int error, std::chrono::steady_clock::time_poi
     return p_term + i_term + d_term;
 }
 
-bool CpscMotorAxis::poll_course(int position_nm, std::chrono::steady_clock::time_point now) {
+bool CpscMotorAxis::poll_coarse(int position_nm, std::chrono::steady_clock::time_point now) {
     bool done = false;
     int error = move_params_.target - position_nm;
-    if (std::abs(error) <= course_threshold_) {
+    if (std::abs(error) <= coarse_threshold_) {
         move_state_ = MoveState::Done;
         last_pos_ = position_nm;
         done = true;
@@ -436,7 +436,7 @@ asynStatus CpscMotorAxis::poll(bool* moving) {
     pC_->getDoubleParam(axisNo_, pC_->motorPosition_, &position_nm_double);
     int position_nm = static_cast<int>(position_nm_double);
 
-    pC_->getIntegerParam(axisNo_, pC_->courseThreshId_, &course_threshold_);
+    pC_->getIntegerParam(axisNo_, pC_->coarseThreshId_, &coarse_threshold_);
     pC_->getIntegerParam(axisNo_, pC_->fineThreshId_, &fine_threshold_);
 
     int done = 1;
@@ -465,8 +465,8 @@ asynStatus CpscMotorAxis::poll(bool* moving) {
             last_pos_ = position_nm;
             setIntegerParam(pC_->motorStatusProblem_, 1);
             done = 1;
-        } else if (move_state_ == MoveState::Course) {
-            done = poll_course(position_nm, now);
+        } else if (move_state_ == MoveState::coarse) {
+            done = poll_coarse(position_nm, now);
         } else if (move_state_ == MoveState::Fine) {
             done = poll_fine(position_nm, now);
         }

@@ -34,7 +34,7 @@ class epicsShareClass CpscMotorAxis : public asynMotorAxis {
     asynStatus setClosedLoop(bool closed_loop) override;
 
   private:
-    bool poll_course(int position_nm, std::chrono::steady_clock::time_point now);
+    bool poll_coarse(int position_nm, std::chrono::steady_clock::time_point now);
     bool poll_fine(int position_nm, std::chrono::steady_clock::time_point now);
     bool poll_fine_bsearch(int position_nm, std::chrono::steady_clock::time_point now);
 
@@ -44,7 +44,7 @@ class epicsShareClass CpscMotorAxis : public asynMotorAxis {
     int rsm_channel_;
     int scanner_slot_;
     std::string stage_name_;
-    int course_threshold_ = 0;
+    int coarse_threshold_ = 0;
     int fine_threshold_ = 0;
 
     int last_pos_ = 0;
@@ -52,7 +52,7 @@ class epicsShareClass CpscMotorAxis : public asynMotorAxis {
     asynStatus poll_status_ = asynSuccess;
 
     // For motion state machine
-    enum class MoveState { Done, Course, Fine };
+    enum class MoveState { Done, coarse, Fine };
     MoveState move_state_ = MoveState::Done;
 
     // Parameters needed to send a move
@@ -64,7 +64,7 @@ class epicsShareClass CpscMotorAxis : public asynMotorAxis {
         int temp = DEFAULT_TEMPERATURE;
     } move_params_;
 
-    // Tracks PID controller state for course motion
+    // Tracks PID controller state for coarse motion
     struct PidState {
         double integral = 0.0;
         int prev_error = 0;
@@ -120,7 +120,7 @@ class epicsShareClass CpscMotorController : public asynMotorController {
     int driveFactorId_;
     int stepSizeId_;
     int movingDeadbandId_;
-    int courseThreshId_;
+    int coarseThreshId_;
     int fineThreshId_;
     int maxStepsId_;
     int moveTimeoutId_;

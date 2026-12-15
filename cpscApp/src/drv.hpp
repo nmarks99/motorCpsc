@@ -19,6 +19,10 @@ static constexpr double DEFAULT_PID_KD = 0.0;
 
 static constexpr int SDC_MIN = 0;
 static constexpr int SDC_MAX = 1023;
+static constexpr int SDC_IDLE = 205;
+static constexpr int SDC_PROBE_STEP = 100;
+static constexpr double SDC_SCAN_GAIN = 0.8;
+static constexpr int SDC_MAX_ITERS = 15;
 static constexpr int SDC_SETTLE_TIME = 100; // ms
 
 class epicsShareClass CpscMotorAxis : public asynMotorAxis {
@@ -36,7 +40,8 @@ class epicsShareClass CpscMotorAxis : public asynMotorAxis {
   private:
     bool poll_coarse(int position_nm, std::chrono::steady_clock::time_point now);
     bool poll_fine(int position_nm, std::chrono::steady_clock::time_point now);
-    bool poll_fine_bsearch(int position_nm, std::chrono::steady_clock::time_point now);
+    bool poll_fine_scan(int position_nm, std::chrono::steady_clock::time_point now);
+    void send_sdc(int value, std::chrono::steady_clock::time_point now);
 
     CpscMotorController* pC_;
     int drive_slot_;
@@ -73,17 +78,18 @@ class epicsShareClass CpscMotorAxis : public asynMotorAxis {
     } pid_state_;
 
     // Tracks state for fine (scanning) motion
-    enum class FineState { WaitMin, WaitMax, Scan };
+    enum class FineState { Probe, Scan };
     struct FineStateData {
-        FineState state = FineState::WaitMin;
-        int pos_min = 0; // nm at SDC_MIN
-        int pos_max = 0; // nm at SDC_MAX
-        int sdc_low = SDC_MIN;
-        int sdc_high = SDC_MAX;
-        int sdc_mid = 0;
-        bool inverted = false;
+        FineState state = FineState::Probe;
+        int probe_start_pos = 0;
+        int probe_delta_sdc = 0;
+        int iterations = 0;
         std::chrono::steady_clock::time_point settle_start_time{};
     } fine_state_;
+
+    int current_sdc_ = SDC_IDLE;
+    double nm_per_sdc_ = 0.0;
+    int probe_temp_ = 0;
 
     std::chrono::steady_clock::time_point move_start_time_{};
 

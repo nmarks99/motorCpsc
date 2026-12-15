@@ -231,6 +231,7 @@ asynStatus CpscMotorAxis::setClosedLoop(bool closed_loop) {
 asynStatus CpscMotorAxis::stop(double acceleration) {
     asynStatus asyn_status = asynSuccess;
     move_state_ = MoveState::Done;
+    current_sdc_ = SDC_IDLE;
 
     sprintf(pC_->outString_, "STP %d", drive_slot_);
     pC_->writeReadController();
@@ -241,6 +242,13 @@ asynStatus CpscMotorAxis::stop(double acceleration) {
     }
 
     return asyn_status;
+}
+
+void CpscMotorAxis::send_sdc(int value, std::chrono::steady_clock::time_point now) {
+    current_sdc_ = std::clamp(value, SDC_MIN, SDC_MAX);
+    sprintf(pC_->outString_, "SDC %d %d", scanner_slot_, current_sdc_);
+    pC_->writeReadController();
+    fine_state_.settle_start_time = now;
 }
 
 asynStatus CpscMotorAxis::move(double position, int relative, double min_velocity, double max_velocity,
@@ -264,6 +272,9 @@ asynStatus CpscMotorAxis::move(double position, int relative, double min_velocit
         move_start_time_ = now;
         pid_state_ = PidState{};
         pid_state_.last_update_time = now;
+        if (drive_slot_ == scanner_slot_) {
+            current_sdc_ = SDC_IDLE;
+        }
         setIntegerParam(pC_->motorStatusProblem_, 0);
         move_state_ = MoveState::coarse;
     } else {
@@ -277,12 +288,21 @@ asynStatus CpscMotorAxis::move(double position, int relative, double min_velocit
             auto now = std::chrono::steady_clock::now();
             move_start_time_ = now;
             fine_state_ = FineStateData{};
-            fine_state_.state = FineState::WaitMin;
-            fine_state_.settle_start_time = now;
-            sprintf(pC_->outString_, "SDC %d %d", scanner_slot_, SDC_MIN);
-            pC_->writeReadController();
             setIntegerParam(pC_->motorStatusProblem_, 0);
             move_state_ = MoveState::Fine;
+
+            bool need_probe = (nm_per_sdc_ == 0.0 || move_params_.temp != probe_temp_);
+            if (need_probe) {
+                int probe_delta =
+                    (current_sdc_ + SDC_PROBE_STEP <= SDC_MAX) ? SDC_PROBE_STEP : -SDC_PROBE_STEP;
+                fine_state_.state = FineState::Probe;
+                fine_state_.probe_start_pos = static_cast<int>(position_now);
+                fine_state_.probe_delta_sdc = probe_delta;
+                send_sdc(current_sdc_ + probe_delta, now);
+            } else {
+                fine_state_.state = FineState::Scan;
+                poll_fine_scan(static_cast<int>(position_now), now);
+            }
         }
     }
 
@@ -344,80 +364,66 @@ bool CpscMotorAxis::poll_coarse(int position_nm, std::chrono::steady_clock::time
     return done;
 }
 
-bool CpscMotorAxis::poll_fine_bsearch(int position_nm, std::chrono::steady_clock::time_point now) {
+bool CpscMotorAxis::poll_fine_scan(int position_nm, std::chrono::steady_clock::time_point now) {
     int error = move_params_.target - position_nm;
     if (std::abs(error) <= fine_threshold_) {
-        printf("Fine move complete: pos=%d nm, target=%d nm, sdc=%d\n", position_nm, move_params_.target,
-               fine_state_.sdc_mid);
+        printf("Fine move complete: pos=%d nm, target=%d nm, sdc=%d, iters=%d\n", position_nm,
+               move_params_.target, current_sdc_, fine_state_.iterations);
         move_state_ = MoveState::Done;
         last_pos_ = position_nm;
         return true;
     }
 
-    bool move_up = fine_state_.inverted ? (error < 0) : (error > 0);
-    if (move_up) {
-        fine_state_.sdc_low = fine_state_.sdc_mid + 1;
-    } else {
-        fine_state_.sdc_high = fine_state_.sdc_mid - 1;
-    }
-
-    if (fine_state_.sdc_low > fine_state_.sdc_high) {
-        printf("Fine binary search exhausted: pos=%d nm, target=%d nm, error=%d nm, sdc=%d\n", position_nm,
-               move_params_.target, error, fine_state_.sdc_mid);
+    if (fine_state_.iterations >= SDC_MAX_ITERS) {
+        printf("Fine scan max iterations reached: pos=%d nm, target=%d nm, error=%d nm, sdc=%d\n", position_nm,
+               move_params_.target, error, current_sdc_);
         move_state_ = MoveState::Done;
         last_pos_ = position_nm;
         return true;
     }
 
-    fine_state_.sdc_mid = (fine_state_.sdc_low + fine_state_.sdc_high) / 2;
-    sprintf(pC_->outString_, "SDC %d %d", scanner_slot_, fine_state_.sdc_mid);
-    pC_->writeReadController();
-    fine_state_.settle_start_time = now;
+    double raw_delta = SDC_SCAN_GAIN * static_cast<double>(error) / nm_per_sdc_;
+    int delta_sdc = static_cast<int>(std::lround(raw_delta));
+    if (delta_sdc == 0) {
+        delta_sdc = (raw_delta > 0.0) ? 1 : -1;
+    }
+    int next_sdc = std::clamp(current_sdc_ + delta_sdc, SDC_MIN, SDC_MAX);
+
+    if (next_sdc == current_sdc_) {
+        printf("Cannot reach target %d with scanner: saturated at sdc=%d, pos=%d nm\n", move_params_.target,
+               current_sdc_, position_nm);
+        move_state_ = MoveState::Done;
+        last_pos_ = position_nm;
+        return true;
+    }
+
+    fine_state_.iterations++;
+    send_sdc(next_sdc, now);
     return false;
 }
 
 bool CpscMotorAxis::poll_fine(int position_nm, std::chrono::steady_clock::time_point now) {
     bool done = false;
-    // First wait for motion from SDC command to settle
-    auto settle_elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - fine_state_.settle_start_time);
+    auto settle_elapsed_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(now - fine_state_.settle_start_time);
     if (settle_elapsed_ms.count() >= SDC_SETTLE_TIME) {
-        // Motion has settled
-        if (fine_state_.state == FineState::WaitMin) {
-            // Save current position; send the SDC command to max value and wait
-            fine_state_.pos_min = position_nm;
-            sprintf(pC_->outString_, "SDC %d %d", scanner_slot_, SDC_MAX);
-            pC_->writeReadController();
-            fine_state_.settle_start_time = now;
-            fine_state_.state = FineState::WaitMax;
-        } else if (fine_state_.state == FineState::WaitMax) {
-            // Save current position; check if target is within scan range.
-            fine_state_.pos_max = position_nm;
-            auto [low, high] = std::minmax(fine_state_.pos_min, fine_state_.pos_max);
-            if (move_params_.target >= low && move_params_.target <= high) {
-                printf("Target %d is reachable. SDC range [%d, %d]\n", move_params_.target, low, high);
-                if (std::abs(move_params_.target - position_nm) <= fine_threshold_) {
-                    move_state_ = MoveState::Done;
-                    done = true;
-                    last_pos_ = position_nm;
-                } else {
-                    fine_state_.inverted = (fine_state_.pos_max < fine_state_.pos_min);
-                    fine_state_.sdc_low = SDC_MIN;
-                    fine_state_.sdc_high = SDC_MAX;
-                    fine_state_.sdc_mid = (fine_state_.sdc_low + fine_state_.sdc_high) / 2;
-                    sprintf(pC_->outString_, "SDC %d %d", scanner_slot_, fine_state_.sdc_mid);
-                    pC_->writeReadController();
-                    fine_state_.settle_start_time = now;
-                    fine_state_.state = FineState::Scan;
-                }
-            } else {
-                printf("Cannot reach target %d with scanner. SDC range [%d, %d]\n",
-                       move_params_.target, low, high);
+        if (fine_state_.state == FineState::Probe) {
+            int pos_delta = position_nm - fine_state_.probe_start_pos;
+            if (pos_delta == 0) {
+                printf("Scanner probe failed: no motion detected\n");
+                setIntegerParam(pC_->motorStatusProblem_, 1);
                 move_state_ = MoveState::Done;
-                done = true;
                 last_pos_ = position_nm;
+                return true;
             }
+            nm_per_sdc_ = static_cast<double>(pos_delta) / fine_state_.probe_delta_sdc;
+            probe_temp_ = move_params_.temp;
+            printf("Scanner probe: %.2f nm/sdc (delta=%d nm over %d counts)\n", nm_per_sdc_, pos_delta,
+                   fine_state_.probe_delta_sdc);
+            fine_state_.state = FineState::Scan;
+            done = poll_fine_scan(position_nm, now);
         } else if (fine_state_.state == FineState::Scan) {
-            done = poll_fine_bsearch(position_nm, now);
+            done = poll_fine_scan(position_nm, now);
         }
     }
     return done;

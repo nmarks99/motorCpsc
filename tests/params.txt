@@ -1,0 +1,12 @@
+cpscExample:m2:MovingDeadband 50
+cpscExample:m2:Frequency 600
+cpscExample:m2:StepSize 100
+cpscExample:m2:DriveFactor 1.0
+cpscExample:m2:Kp 0.0002
+cpscExample:m2:Ki 0.0
+cpscExample:m2:Kd 0.0
+cpscExample:m2:CoarseThreshold 1000
+cpscExample:m2:FineThreshold 200
+cpscExample:m2:ScannerScale -6.6197458455522975
+cpscExample:m2.CNEN 0
+cpscExample:m2.MRES 0.001

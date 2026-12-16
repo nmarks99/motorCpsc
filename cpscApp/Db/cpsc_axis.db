@@ -69,3 +69,27 @@ record(ao, "$(P)$(M):MoveTimeout") {
     field(OUT, "@asyn($(PORT),$(ADDR),$(TIMEOUT=1))MOVE_TIMEOUT")
     field(EGU, "s")
 }
+
+record(ao, "$(P)$(M):Kp") {
+    field(DESC, "PID proportional gain")
+    field(PREC, 6)
+    field(VAL, 0.0001)
+    field(PINI, "YES")
+    field(OUT, "$(P)$(M).PCOF PP")
+}
+
+record(ao, "$(P)$(M):Ki") {
+    field(DESC, "PID integral gain")
+    field(PREC, 6)
+    field(VAL, 0.0)
+    field(PINI, "YES")
+    field(OUT, "$(P)$(M).ICOF PP")
+}
+
+record(ao, "$(P)$(M):Kd") {
+    field(DESC, "PID derivative gain")
+    field(PREC, 6)
+    field(VAL, 0.0)
+    field(PINI, "YES")
+    field(OUT, "$(P)$(M).DCOF PP")
+}

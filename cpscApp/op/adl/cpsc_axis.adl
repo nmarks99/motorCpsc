@@ -5,10 +5,10 @@ file {
 }
 display {
 	object {
-		x=2380
-		y=881
-		width=370
-		height=200
+		x=2905
+		y=496
+		width=385
+		height=230
 	}
 	clr=14
 	bclr=4
@@ -234,7 +234,7 @@ text {
 "choice button" {
 	object {
 		x=215
-		y=110
+		y=180
 		width=100
 		height=20
 	}
@@ -248,7 +248,7 @@ text {
 text {
 	object {
 		x=140
-		y=115
+		y=185
 		width=70
 		height=15
 	}
@@ -260,8 +260,8 @@ text {
 }
 "related display" {
 	object {
-		x=300
-		y=175
+		x=320
+		y=205
 		width=60
 		height=20
 	}
@@ -709,23 +709,8 @@ rectangle {
 }
 "text entry" {
 	object {
-		x=215
-		y=145
-		width=50
-		height=20
-	}
-	control {
-		chan="$(P)$(M):CoarseThreshold"
-		clr=14
-		bclr=51
-	}
-	limits {
-	}
-}
-"text entry" {
-	object {
 		x=280
-		y=145
+		y=150
 		width=53
 		height=20
 	}
@@ -740,7 +725,7 @@ rectangle {
 text {
 	object {
 		x=140
-		y=150
+		y=155
 		width=70
 		height=15
 	}
@@ -752,21 +737,8 @@ text {
 }
 text {
 	object {
-		x=215
-		y=135
-		width=50
-		height=10
-	}
-	"basic attribute" {
-		clr=14
-	}
-	textix="Coarse"
-	align="horiz. centered"
-}
-text {
-	object {
 		x=280
-		y=135
+		y=140
 		width=50
 		height=10
 	}
@@ -779,7 +751,7 @@ text {
 "text update" {
 	object {
 		x=340
-		y=150
+		y=155
 		width=20
 		height=15
 	}
@@ -803,4 +775,129 @@ text {
 	}
 	textix="Deadband"
 	align="horiz. right"
+}
+text {
+	object {
+		x=140
+		y=120
+		width=70
+		height=15
+	}
+	"basic attribute" {
+		clr=14
+	}
+	textix="PID Gains"
+	align="horiz. right"
+}
+"text entry" {
+	object {
+		x=215
+		y=150
+		width=50
+		height=20
+	}
+	control {
+		chan="$(P)$(M):CoarseThreshold"
+		clr=14
+		bclr=51
+	}
+	limits {
+	}
+}
+text {
+	object {
+		x=215
+		y=140
+		width=50
+		height=10
+	}
+	"basic attribute" {
+		clr=14
+	}
+	textix="Coarse"
+	align="horiz. centered"
+}
+"text entry" {
+	object {
+		x=215
+		y=115
+		width=50
+		height=20
+	}
+	control {
+		chan="$(P)$(M):Kp"
+		clr=14
+		bclr=51
+	}
+	limits {
+	}
+}
+text {
+	object {
+		x=215
+		y=105
+		width=50
+		height=10
+	}
+	"basic attribute" {
+		clr=14
+	}
+	textix="Kp"
+	align="horiz. centered"
+}
+"text entry" {
+	object {
+		x=270
+		y=115
+		width=50
+		height=20
+	}
+	control {
+		chan="$(P)$(M):Ki"
+		clr=14
+		bclr=51
+	}
+	limits {
+	}
+}
+text {
+	object {
+		x=270
+		y=105
+		width=50
+		height=10
+	}
+	"basic attribute" {
+		clr=14
+	}
+	textix="Ki"
+	align="horiz. centered"
+}
+"text entry" {
+	object {
+		x=325
+		y=115
+		width=50
+		height=20
+	}
+	control {
+		chan="$(P)$(M):Kd"
+		clr=14
+		bclr=51
+	}
+	limits {
+	}
+}
+text {
+	object {
+		x=325
+		y=105
+		width=50
+		height=10
+	}
+	"basic attribute" {
+		clr=14
+	}
+	textix="Kd"
+	align="horiz. centered"
 }

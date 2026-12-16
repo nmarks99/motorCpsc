@@ -6,3 +6,6 @@ $(P)$(M):CourseThreshold.VAL
 $(P)$(M):FineThreshold.VAL
 $(P)$(M):MaxSteps.VAL
 $(P)$(M):MoveTimeout.VAL
+$(P)$(M):Kp.VAL
+$(P)$(M):Ki.VAL
+$(P)$(M):Kd.VAL

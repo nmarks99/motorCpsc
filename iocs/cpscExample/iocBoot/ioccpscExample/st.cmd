@@ -33,6 +33,9 @@ CpscMotorCreateAxis("$(CPSC_PORT)", 0, 1, 4, 1, 1, "CS021-RLS.X")
 CpscMotorCreateAxis("$(CPSC_PORT)", 1, 2, 4, 2, 2, "CS021-RLS.Y")
 CpscMotorCreateAxis("$(CPSC_PORT)", 2, 3, 4, 3, 5, "CS021-RLS.Z")
 
+# Show debugging messages from the driver
+asynSetTraceMask("$(CPSC_PORT)", -1, 0x09)
+
 # Load motor records and extra CPSC databases
 dbLoadTemplate("cpsc.substitutions", "P=$(PREFIX),CPSC_PORT=$(CPSC_PORT)")
 

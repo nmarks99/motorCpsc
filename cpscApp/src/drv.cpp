@@ -411,16 +411,18 @@ bool CpscMotorAxis::poll_coarse(int position_nm, std::chrono::steady_clock::time
 bool CpscMotorAxis::poll_fine_scan(int position_nm, std::chrono::steady_clock::time_point now) {
     int error = move_params_.target - position_nm;
     if (std::abs(error) <= fine_threshold_) {
-        printf("Fine move complete: pos=%d nm, target=%d nm, sdc=%d, iters=%d\n", position_nm,
-               move_params_.target, current_sdc_, fine_state_.iterations);
+        asynPrint(pasynUser_, ASYN_TRACEIO_DRIVER,
+                  "Fine move complete: pos=%d nm, target=%d nm, sdc=%d, iters=%d\n", position_nm,
+                  move_params_.target, current_sdc_, fine_state_.iterations);
         move_state_ = MoveState::Done;
         last_pos_ = position_nm;
         return true;
     }
 
     if (fine_state_.iterations >= SDC_MAX_ITERS) {
-        printf("Fine scan max iterations reached: pos=%d nm, target=%d nm, error=%d nm, sdc=%d\n", position_nm,
-               move_params_.target, error, current_sdc_);
+        asynPrint(pasynUser_, ASYN_TRACE_ERROR,
+                  "Fine scan max iterations reached: pos=%d nm, target=%d nm, error=%d nm, sdc=%d\n",
+                  position_nm, move_params_.target, error, current_sdc_);
         move_state_ = MoveState::Done;
         last_pos_ = position_nm;
         return true;
@@ -442,8 +444,9 @@ bool CpscMotorAxis::poll_fine_scan(int position_nm, std::chrono::steady_clock::t
     int next_sdc = std::clamp(current_sdc_ + delta_sdc, SDC_MIN, SDC_MAX);
 
     if (next_sdc == current_sdc_) {
-        printf("Cannot reach target %d with scanner: saturated at sdc=%d, pos=%d nm\n", move_params_.target,
-               current_sdc_, position_nm);
+        asynPrint(pasynUser_, ASYN_TRACE_ERROR,
+                  "Cannot reach target %d with scanner: saturated at sdc=%d, pos=%d nm\n",
+                  move_params_.target, current_sdc_, position_nm);
         move_state_ = MoveState::Done;
         last_pos_ = position_nm;
         return true;
@@ -496,7 +499,7 @@ bool CpscMotorAxis::poll_calibrate(int position_nm, std::chrono::steady_clock::t
         // Compute nm/sdc count
         double scale = static_cast<double>(pos_delta) / (SDC_MAX - SDC_MIN);
         setDoubleParam(pC_->scannerScaleId_, scale);
-        asynPrint(pasynUser_, ASYN_TRACE_FLOW,
+        asynPrint(pasynUser_, ASYN_TRACEIO_DRIVER,
                   "CpscMotorAxis::poll_calibrate: axis %d scale = %.4f nm/sdc (delta=%d nm)\n", axisNo_,
                   scale, pos_delta);
     }
@@ -571,21 +574,25 @@ extern "C" int CpscMotorCreateAxis(const char* ctrl_port, int axis_num, int driv
     CpscMotorController* pC;
     pC = (CpscMotorController*)findAsynPortDriver(ctrl_port);
     if (!pC) {
-        printf("CpscMotorCreateAxis: Error: controller %s not found\n", ctrl_port);
+        asynPrint(nullptr, ASYN_TRACE_ERROR, "CpscMotorCreateAxis: Error: controller %s not found\n",
+                  ctrl_port);
         return asynError;
     }
     if (drive_slot < 1 || drive_slot > 6) {
-        printf("CpscMotorCreateAxis: Error: drive_slot must be 1-6 (got %d)\n", drive_slot);
+        asynPrint(nullptr, ASYN_TRACE_ERROR, "CpscMotorCreateAxis: Error: drive_slot must be 1-6 (got %d)\n",
+                  drive_slot);
         return asynError;
     }
     if (scanner_slot < 0 || scanner_slot > 6) {
-        printf("CpscMotorCreateAxis: Error: scanner_slot must be 0-6 (got %d)\n", scanner_slot);
+        asynPrint(nullptr, ASYN_TRACE_ERROR,
+                  "CpscMotorCreateAxis: Error: scanner_slot must be 0-6 (got %d)\n", scanner_slot);
         return asynError;
     }
     if (rsm_slot < 1 || rsm_slot > 6 || rsm_channel < 1 || rsm_channel > 3) {
-        printf("CpscMotorCreateAxis: Error: valid RSM slot (1-6) and channel (1-3) required "
-               "(got slot=%d, channel=%d); open-loop operation without an RSM is not supported\n",
-               rsm_slot, rsm_channel);
+        asynPrint(nullptr, ASYN_TRACE_ERROR,
+                  "CpscMotorCreateAxis: Error: valid RSM slot (1-6) and channel (1-3) required "
+                  "(got slot=%d, channel=%d); open-loop operation without an RSM is not supported\n",
+                  rsm_slot, rsm_channel);
         return asynError;
     }
     pC->lock();

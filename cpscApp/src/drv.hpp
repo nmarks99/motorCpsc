@@ -20,10 +20,10 @@ static constexpr double DEFAULT_PID_KD = 0.0;
 static constexpr int SDC_MIN = 0;
 static constexpr int SDC_MAX = 1023;
 static constexpr int SDC_IDLE = 205;
-static constexpr int SDC_PROBE_STEP = 100;
 static constexpr double SDC_SCAN_GAIN = 0.8;
 static constexpr int SDC_MAX_ITERS = 15;
 static constexpr int SDC_SETTLE_TIME = 100; // ms
+static constexpr int SDC_CALIBRATION_SETTLE_TIME = 500; // ms
 
 class epicsShareClass CpscMotorAxis : public asynMotorAxis {
   public:
@@ -41,6 +41,9 @@ class epicsShareClass CpscMotorAxis : public asynMotorAxis {
     bool poll_coarse(int position_nm, std::chrono::steady_clock::time_point now);
     bool poll_fine(int position_nm, std::chrono::steady_clock::time_point now);
     bool poll_fine_scan(int position_nm, std::chrono::steady_clock::time_point now);
+    bool poll_calibrate(int position_nm, std::chrono::steady_clock::time_point now);
+    bool start_fine(int position_nm, std::chrono::steady_clock::time_point now);
+    asynStatus start_calibrate();
     void send_sdc(int value, std::chrono::steady_clock::time_point now);
 
     CpscMotorController* pC_;
@@ -57,7 +60,7 @@ class epicsShareClass CpscMotorAxis : public asynMotorAxis {
     asynStatus poll_status_ = asynSuccess;
 
     // For motion state machine
-    enum class MoveState { Done, Coarse, Fine };
+    enum class MoveState { Done, Coarse, Fine, Calibrate };
     MoveState move_state_ = MoveState::Done;
 
     // Parameters needed to send a move
@@ -78,18 +81,20 @@ class epicsShareClass CpscMotorAxis : public asynMotorAxis {
     } pid_state_;
 
     // Tracks state for fine (scanning) motion
-    enum class FineState { Probe, Scan };
     struct FineStateData {
-        FineState state = FineState::Probe;
-        int probe_start_pos = 0;
-        int probe_delta_sdc = 0;
         int iterations = 0;
         std::chrono::steady_clock::time_point settle_start_time{};
     } fine_state_;
 
+    // Tracks state for two-point scanner calibration
+    enum class CalibratePhase { WaitMin, WaitMax };
+    struct CalibrateStateData {
+        CalibratePhase phase = CalibratePhase::WaitMin;
+        int pos_min = 0;
+        std::chrono::steady_clock::time_point settle_start_time{};
+    } calibrate_state_;
+
     int current_sdc_ = SDC_IDLE;
-    double nm_per_sdc_ = 0.0;
-    int probe_temp_ = 0;
 
     std::chrono::steady_clock::time_point move_start_time_{};
 
@@ -104,6 +109,7 @@ class epicsShareClass CpscMotorController : public asynMotorController {
                         double movingPollPeriod, double idlePollPeriod);
     void report(FILE* fp, int level) override;
     asynStatus poll() override;
+    asynStatus writeInt32(asynUser* pasynUser, epicsInt32 value) override;
     CpscMotorAxis* getAxis(asynUser* pasynUser) override;
     CpscMotorAxis* getAxis(int axisNo) override;
 
@@ -120,7 +126,7 @@ class epicsShareClass CpscMotorController : public asynMotorController {
     std::array<RsmGroup, MAX_SLOTS> rsm_groups_{};
 
   protected:
-    static constexpr int NUM_PARAMS = 9;
+    static constexpr int NUM_PARAMS = 11;
     int frequencyId_;
     int temperatureId_;
     int driveFactorId_;
@@ -130,6 +136,8 @@ class epicsShareClass CpscMotorController : public asynMotorController {
     int fineThreshId_;
     int maxStepsId_;
     int moveTimeoutId_;
+    int calibrateSdcId_;
+    int scannerScaleId_;
 
     friend class CpscMotorAxis;
 };

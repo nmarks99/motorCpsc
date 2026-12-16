@@ -93,3 +93,24 @@ record(ao, "$(P)$(M):Kd") {
     field(PINI, "YES")
     field(OUT, "$(P)$(M).DCOF PP")
 }
+
+record(bo, "$(P)$(M):CalibrateSDC") {
+    field(DTYP, "asynInt32")
+    field(OUT, "@asyn($(PORT),$(ADDR),$(TIMEOUT=1))CALIBRATE_SDC")
+}
+
+record(ai, "$(P)$(M):ScannerScale") {
+    field(DTYP, "asynFloat64")
+    field(PREC, 3)
+    field(SCAN, "I/O Intr")
+    field(INP, "@asyn($(PORT),$(ADDR),$(TIMEOUT=1))SCANNER_SCALE")
+    field(EGU, "nm/count")
+}
+
+# TODO:
+# record(ao, "$(P)$(M):ScannerScale") {
+    # field(DTYP, "asynFloat64")
+    # field(PREC, 3)
+    # field(OUT, "@asyn($(PORT),$(ADDR),$(TIMEOUT=1))SCANNER_SCALE")
+    # field(EGU, "nm/count")
+# }

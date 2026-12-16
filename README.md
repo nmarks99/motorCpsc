@@ -20,18 +20,33 @@ parameters for the CPSC beyond the motor record.
 | `$(P)$(M):DriveFactor` | Drive factor (`0.1-3.0`) |
 | `$(P)$(M):MovingDeadband` | Idle motion detection threshold (nm) |
 | `$(P)$(M):CoarseThreshold` | Coarse move completion threshold (nm) |
-| `$(P)$(M):FineThreshold` | Fine move threshold (nm, reserved) |
+| `$(P)$(M):FineThreshold` | Fine move completion threshold (nm) |
 | `$(P)$(M):MaxSteps` | Max steps per `MOV` (`1-50000`) |
 | `$(P)$(M):MoveTimeout` | Move timeout before `STP` (s, `0` disables) |
+| `$(P)$(M):Kp` | PID proportional gain |
+| `$(P)$(M):Ki` | PID integral gain |
+| `$(P)$(M):Kd` | PID derivative gain |
+| `$(P)$(M):CalibrateSDC` | Triggers two-point piezo scanner calibration |
+| `$(P)$(M):ScannerScale` | Calibrated piezo scanner sensitivity (`nm/count`) |
 
-## Control Loop
+## Motion Control
 
-The CPSC's closed loop control feature (dubbed "ServoDrive") did not prove to be very reliable in our
-intial testing so it was decided to circumvent this and instead use a software PID controller (just P works well)
-in the asynMotorAxis poller with the open loop `MOV` command. Therefore, this EPICS motor driver disables internal controller
-feedback (by sending `FBXT`) on startup.
+The CPSC's internal closed-loop mode ("ServoDrive") was unreliable in initial testing, so this driver
+disables controller feedback (`FBXT`) on startup and runs closed-loop positioning in software using
+RSM position feedback. Positioning is split into two stages:
 
-PID gains (`Kp`, `Ki`, `Kd`) are tuned through the motor record's `PCOF`, `ICOF`, and `DCOF` fields (`steps/nm`, `steps/(nm*s)`, `steps*s/nm`).
+- **Coarse positioning**: For moves with `|error| >= CoarseThreshold`, a software PID loop issues
+  open-loop `MOV` commands until the axis is within `CoarseThreshold`, then stops the drive. Likely
+  only proportional control is needed for good performance (leave Ki and Kd at 0.0).
+- **Fine positioning (scanner mode)**: Enabled when the motor record's `CNEN` field is set, a
+  scanner slot is configured, and `ScannerScale` is non-zero. Fine mode runs automatically after
+  coarse positioning finishes (or directly for small moves) whenever `|error| > FineThreshold`. It
+  iteratively adjusts the CADM2 DC scan output (`SDC`, `0-1023`) until the axis is within
+  `FineThreshold`, the iteration limit is reached, or the scanner saturates.
+- **Scanner calibration**: Writing to `$(P)$(M):CalibrateSDC` while the axis is idle sweeps the
+  scanner across its full range (`0` to `1023`), measures the travel via the RSM, stops the
+  scanner, and updates `$(P)$(M):ScannerScale`. Re-run calibration when operating temperature or
+  stage hardware changes.
 
 
 ### Performance 

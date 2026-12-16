@@ -35,6 +35,8 @@ CpscMotorController::CpscMotorController(const char* portName, const char* CpscM
     createParam("FINE_THRESH", asynParamInt32, &fineThreshId_);
     createParam("MAX_STEPS", asynParamInt32, &maxStepsId_);
     createParam("MOVE_TIMEOUT", asynParamFloat64, &moveTimeoutId_);
+    createParam("CALIBRATE_SDC", asynParamInt32, &calibrateSdcId_);
+    createParam("SCANNER_SCALE", asynParamFloat64, &scannerScaleId_);
 
     if (numAxes > 6 || numAxes <= 0) {
         asynPrint(this->pasynUserSelf, ASYN_TRACE_ERROR, "numAxes must be between 1-6 (Requested %d)\n",
@@ -90,6 +92,22 @@ CpscMotorAxis* CpscMotorController::getAxis(asynUser* pasynUser) {
 
 CpscMotorAxis* CpscMotorController::getAxis(int axisNo) {
     return static_cast<CpscMotorAxis*>(asynMotorController::getAxis(axisNo));
+}
+
+asynStatus CpscMotorController::writeInt32(asynUser* pasynUser, epicsInt32 value) {
+    int function = pasynUser->reason;
+    if (function == calibrateSdcId_) {
+        CpscMotorAxis* pAxis = getAxis(pasynUser);
+        if (!pAxis) {
+            return asynError;
+        }
+        asynStatus status = pAxis->start_calibrate();
+        if (status == asynSuccess) {
+            wakeupPoller(); // so we start calibration immediately
+        }
+        return status;
+    }
+    return asynMotorController::writeInt32(pasynUser, value);
 }
 
 std::optional<std::array<double, 3>> parse_pgva(std::string_view str) {
@@ -199,6 +217,7 @@ CpscMotorAxis::CpscMotorAxis(CpscMotorController* pC, int axisNo, int drive_slot
     setDoubleParam(pC_->motorDGain_, DEFAULT_PID_KD);
     setIntegerParam(pC_->maxStepsId_, DEFAULT_MAX_STEPS);
     setDoubleParam(pC_->moveTimeoutId_, DEFAULT_MOVE_TIMEOUT);
+    setDoubleParam(pC_->scannerScaleId_, 0.0);
 
     callParamCallbacks();
 }
@@ -251,6 +270,54 @@ void CpscMotorAxis::send_sdc(int value, std::chrono::steady_clock::time_point no
     fine_state_.settle_start_time = now;
 }
 
+asynStatus CpscMotorAxis::start_calibrate() {
+    if (scanner_slot_ <= 0) {
+        asynPrint(pasynUser_, ASYN_TRACE_ERROR,
+                  "CpscMotorAxis::start_calibrate: axis %d has no scanner slot\n", axisNo_);
+        return asynError;
+    }
+    if (move_state_ != MoveState::Done) {
+        asynPrint(pasynUser_, ASYN_TRACE_ERROR,
+                  "CpscMotorAxis::start_calibrate: Cannot start because axis %d is moving\n", axisNo_);
+        return asynError;
+    }
+
+    auto now = std::chrono::steady_clock::now();
+    move_start_time_ = now;
+    calibrate_state_ = CalibrateStateData{};
+    calibrate_state_.settle_start_time = now;
+    setIntegerParam(pC_->motorStatusProblem_, 0);
+    setIntegerParam(pC_->motorStatusDone_, 0);
+    setIntegerParam(pC_->motorStatusMoving_, 1);
+    move_state_ = MoveState::Calibrate;
+    send_sdc(SDC_MIN, now);
+    callParamCallbacks();
+    return asynSuccess;
+}
+
+bool CpscMotorAxis::start_fine(int position_nm, std::chrono::steady_clock::time_point now) {
+    int cnen = 0;
+    pC_->getIntegerParam(axisNo_, pC_->motorClosedLoop_, &cnen);
+    if (!cnen || scanner_slot_ <= 0) {
+        return false;
+    }
+
+    double scale = 0.0;
+    pC_->getDoubleParam(axisNo_, pC_->scannerScaleId_, &scale);
+    if (scale == 0.0) {
+        return false;
+    }
+
+    int error_nm = std::abs(move_params_.target - position_nm);
+    if (error_nm <= fine_threshold_) {
+        return false;
+    }
+
+    fine_state_ = FineStateData{};
+    move_state_ = MoveState::Fine;
+    return !poll_fine_scan(position_nm, now);
+}
+
 asynStatus CpscMotorAxis::move(double position, int relative, double min_velocity, double max_velocity,
                                double acceleration) {
 
@@ -260,15 +327,12 @@ asynStatus CpscMotorAxis::move(double position, int relative, double min_velocit
     pC_->getIntegerParam(axisNo_, pC_->stepSizeId_, &move_params_.rss);
     pC_->getDoubleParam(axisNo_, pC_->driveFactorId_, &move_params_.df);
 
-    int cnen = 0;
-    pC_->getIntegerParam(axisNo_, pC_->motorClosedLoop_, &cnen);
-
     double position_now = 0.0;
     pC_->getDoubleParam(axisNo_, pC_->motorPosition_, &position_now);
     int error_nm = std::abs(static_cast<int>(position_now - position));
 
+    auto now = std::chrono::steady_clock::now();
     if (error_nm >= coarse_threshold_) {
-        auto now = std::chrono::steady_clock::now();
         move_start_time_ = now;
         pid_state_ = PidState{};
         pid_state_.last_update_time = now;
@@ -277,33 +341,9 @@ asynStatus CpscMotorAxis::move(double position, int relative, double min_velocit
         }
         setIntegerParam(pC_->motorStatusProblem_, 0);
         move_state_ = MoveState::Coarse;
-    } else {
-        if (!cnen) {
-            return asynSuccess;
-        }
-        if (scanner_slot_ <= 0) {
-            return asynSuccess;
-        }
-        if (error_nm >= fine_threshold_) {
-            auto now = std::chrono::steady_clock::now();
-            move_start_time_ = now;
-            fine_state_ = FineStateData{};
-            setIntegerParam(pC_->motorStatusProblem_, 0);
-            move_state_ = MoveState::Fine;
-
-            bool need_probe = (nm_per_sdc_ == 0.0 || move_params_.temp != probe_temp_);
-            if (need_probe) {
-                int probe_delta =
-                    (current_sdc_ + SDC_PROBE_STEP <= SDC_MAX) ? SDC_PROBE_STEP : -SDC_PROBE_STEP;
-                fine_state_.state = FineState::Probe;
-                fine_state_.probe_start_pos = static_cast<int>(position_now);
-                fine_state_.probe_delta_sdc = probe_delta;
-                send_sdc(current_sdc_ + probe_delta, now);
-            } else {
-                fine_state_.state = FineState::Scan;
-                poll_fine_scan(static_cast<int>(position_now), now);
-            }
-        }
+    } else if (start_fine(static_cast<int>(position_now), now)) {
+        move_start_time_ = now;
+        setIntegerParam(pC_->motorStatusProblem_, 0);
     }
 
     return asynSuccess;
@@ -344,9 +384,13 @@ bool CpscMotorAxis::poll_coarse(int position_nm, std::chrono::steady_clock::time
     bool done = false;
     int error = move_params_.target - position_nm;
     if (std::abs(error) <= coarse_threshold_) {
-        move_state_ = MoveState::Done;
-        last_pos_ = position_nm;
-        done = true;
+        sprintf(pC_->outString_, "STP %d", drive_slot_);
+        pC_->writeReadController();
+        if (!start_fine(position_nm, now)) {
+            move_state_ = MoveState::Done;
+            last_pos_ = position_nm;
+            done = true;
+        }
     } else {
         int max_steps = DEFAULT_MAX_STEPS;
         pC_->getIntegerParam(axisNo_, pC_->maxStepsId_, &max_steps);
@@ -382,7 +426,15 @@ bool CpscMotorAxis::poll_fine_scan(int position_nm, std::chrono::steady_clock::t
         return true;
     }
 
-    double raw_delta = SDC_SCAN_GAIN * static_cast<double>(error) / nm_per_sdc_;
+    double scale = 0.0;
+    pC_->getDoubleParam(axisNo_, pC_->scannerScaleId_, &scale);
+    if (scale == 0.0) {
+        move_state_ = MoveState::Done;
+        last_pos_ = position_nm;
+        return true;
+    }
+
+    double raw_delta = SDC_SCAN_GAIN * static_cast<double>(error) / scale;
     int delta_sdc = static_cast<int>(std::lround(raw_delta));
     if (delta_sdc == 0) {
         delta_sdc = (raw_delta > 0.0) ? 1 : -1;
@@ -403,30 +455,55 @@ bool CpscMotorAxis::poll_fine_scan(int position_nm, std::chrono::steady_clock::t
 }
 
 bool CpscMotorAxis::poll_fine(int position_nm, std::chrono::steady_clock::time_point now) {
-    bool done = false;
     auto settle_elapsed_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(now - fine_state_.settle_start_time);
-    if (settle_elapsed_ms.count() >= SDC_SETTLE_TIME) {
-        if (fine_state_.state == FineState::Probe) {
-            int pos_delta = position_nm - fine_state_.probe_start_pos;
-            if (pos_delta == 0) {
-                printf("Scanner probe failed: no motion detected\n");
-                setIntegerParam(pC_->motorStatusProblem_, 1);
-                move_state_ = MoveState::Done;
-                last_pos_ = position_nm;
-                return true;
-            }
-            nm_per_sdc_ = static_cast<double>(pos_delta) / fine_state_.probe_delta_sdc;
-            probe_temp_ = move_params_.temp;
-            printf("Scanner probe: %.2f nm/sdc (delta=%d nm over %d counts)\n", nm_per_sdc_, pos_delta,
-                   fine_state_.probe_delta_sdc);
-            fine_state_.state = FineState::Scan;
-            done = poll_fine_scan(position_nm, now);
-        } else if (fine_state_.state == FineState::Scan) {
-            done = poll_fine_scan(position_nm, now);
-        }
+    if (settle_elapsed_ms.count() < SDC_SETTLE_TIME) {
+        return false;
     }
-    return done;
+    return poll_fine_scan(position_nm, now);
+}
+
+bool CpscMotorAxis::poll_calibrate(int position_nm, std::chrono::steady_clock::time_point now) {
+    auto settle_elapsed_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(now - calibrate_state_.settle_start_time);
+    if (settle_elapsed_ms.count() < SDC_CALIBRATION_SETTLE_TIME) {
+        return false;
+    }
+
+    if (calibrate_state_.phase == CalibratePhase::WaitMin) {
+        calibrate_state_.pos_min = position_nm;
+        send_sdc(SDC_MAX, now);
+        calibrate_state_.settle_start_time = now;
+        calibrate_state_.phase = CalibratePhase::WaitMax;
+        return false;
+    }
+
+    // SDC is at max now, so this is the measured SDC travel range in nm
+    int pos_delta = position_nm - calibrate_state_.pos_min;
+    sprintf(pC_->outString_, "STP %d", scanner_slot_);
+    pC_->writeReadController();
+    current_sdc_ = SDC_IDLE;
+
+    int moving_deadband = DEFAULT_MOVING_DEADBAND;
+    pC_->getIntegerParam(axisNo_, pC_->movingDeadbandId_, &moving_deadband);
+
+    if (std::abs(pos_delta) <= moving_deadband) {
+        asynPrint(pasynUser_, ASYN_TRACE_ERROR,
+                  "CpscMotorAxis::poll_calibrate: axis %d calibration failed, no motion detected (delta=%d nm)\n",
+                  axisNo_, pos_delta);
+        setIntegerParam(pC_->motorStatusProblem_, 1);
+    } else {
+        // Compute nm/sdc count
+        double scale = static_cast<double>(pos_delta) / (SDC_MAX - SDC_MIN);
+        setDoubleParam(pC_->scannerScaleId_, scale);
+        asynPrint(pasynUser_, ASYN_TRACE_FLOW,
+                  "CpscMotorAxis::poll_calibrate: axis %d scale = %.4f nm/sdc (delta=%d nm)\n", axisNo_,
+                  scale, pos_delta);
+    }
+
+    move_state_ = MoveState::Done;
+    last_pos_ = position_nm;
+    return true;
 }
 
 asynStatus CpscMotorAxis::poll(bool* moving) {
@@ -475,6 +552,8 @@ asynStatus CpscMotorAxis::poll(bool* moving) {
             done = poll_coarse(position_nm, now);
         } else if (move_state_ == MoveState::Fine) {
             done = poll_fine(position_nm, now);
+        } else if (move_state_ == MoveState::Calibrate) {
+            done = poll_calibrate(position_nm, now);
         }
 
     }

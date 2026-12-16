@@ -19,7 +19,7 @@ parameters for the CPSC beyond the motor record.
 | `$(P)$(M):StepSize` | Relative step size (`%`, `1-100`) |
 | `$(P)$(M):DriveFactor` | Drive factor (`0.1-3.0`) |
 | `$(P)$(M):MovingDeadband` | Idle motion detection threshold (nm) |
-| `$(P)$(M):CourseThreshold` | Coarse move completion threshold (nm) |
+| `$(P)$(M):CoarseThreshold` | Coarse move completion threshold (nm) |
 | `$(P)$(M):FineThreshold` | Fine move threshold (nm, reserved) |
 | `$(P)$(M):MaxSteps` | Max steps per `MOV` (`1-50000`) |
 | `$(P)$(M):MoveTimeout` | Move timeout before `STP` (s, `0` disables) |

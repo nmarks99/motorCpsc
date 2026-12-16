@@ -276,7 +276,7 @@ asynStatus CpscMotorAxis::move(double position, int relative, double min_velocit
             current_sdc_ = SDC_IDLE;
         }
         setIntegerParam(pC_->motorStatusProblem_, 0);
-        move_state_ = MoveState::coarse;
+        move_state_ = MoveState::Coarse;
     } else {
         if (!cnen) {
             return asynSuccess;
@@ -471,7 +471,7 @@ asynStatus CpscMotorAxis::poll(bool* moving) {
             last_pos_ = position_nm;
             setIntegerParam(pC_->motorStatusProblem_, 1);
             done = 1;
-        } else if (move_state_ == MoveState::coarse) {
+        } else if (move_state_ == MoveState::Coarse) {
             done = poll_coarse(position_nm, now);
         } else if (move_state_ == MoveState::Fine) {
             done = poll_fine(position_nm, now);

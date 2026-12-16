@@ -57,7 +57,7 @@ class epicsShareClass CpscMotorAxis : public asynMotorAxis {
     asynStatus poll_status_ = asynSuccess;
 
     // For motion state machine
-    enum class MoveState { Done, coarse, Fine };
+    enum class MoveState { Done, Coarse, Fine };
     MoveState move_state_ = MoveState::Done;
 
     // Parameters needed to send a move

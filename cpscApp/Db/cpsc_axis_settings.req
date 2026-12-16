@@ -2,7 +2,7 @@ $(P)$(M):Frequency.VAL
 $(P)$(M):DriveFactor.VAL
 $(P)$(M):StepSize.VAL
 $(P)$(M):MovingDeadband.VAL
-$(P)$(M):CourseThreshold.VAL
+$(P)$(M):CoarseThreshold.VAL
 $(P)$(M):FineThreshold.VAL
 $(P)$(M):MaxSteps.VAL
 $(P)$(M):MoveTimeout.VAL

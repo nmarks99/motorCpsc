@@ -6,6 +6,7 @@ EPICS motor record driver for the [JPE Cryo Positiong Systems Controller](https:
 - Any drive axis you wish to use with this support it must be connected to a channel on an RSM
     - In the future, support may be added to read the axis positions from the analog voltage outputs
     of the drive modules instead of the RSM.
+- Each motor record must set the NTM field to 0 ("NO")
 
 ## Motion
 
@@ -50,9 +51,9 @@ parameters for the CPSC beyond the motor record.
 
 
 ### Performance 
-
 *See [tests](tests/README.md) for more in-depth testing results.*
 
-Step response test on the X axis of a JPE CS021 positioner (`Kp = 0.00025`, `Ki = 0`, `Kd = 0`):
+Performance with course + fine (scanning) motion:
 
-![CS021 X-axis step response](docs/cs021_x_step_response.png)
+![CS021 Y axis test](tests/test1_both_error.png)
+

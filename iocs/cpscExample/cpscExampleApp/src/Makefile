@@ -34,6 +34,16 @@ ifdef ASYN
   $(PROD_NAME)_LIBS := asyn $($(PROD_NAME)_LIBS)
 endif
 
+ifdef STD
+  $(DBD_NAME)_DBD += stdSupport.dbd
+  $(PROD_NAME)_LIBS := std $($(PROD_NAME)_LIBS)
+endif
+
+ifdef AUTOSAVE
+  $(DBD_NAME)_DBD += asSupport.dbd
+  $(PROD_NAME)_LIBS := autosave $($(PROD_NAME)_LIBS)
+endif
+
 ifdef MOTOR
   $(DBD_NAME)_DBD += motorSupport.dbd
   $(PROD_NAME)_LIBS := motor $($(PROD_NAME)_LIBS)

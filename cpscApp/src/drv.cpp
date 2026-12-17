@@ -212,12 +212,6 @@ CpscMotorAxis::CpscMotorAxis(CpscMotorController* pC, int axisNo, int drive_slot
 
     setIntegerParam(pC_->motorStatusHasEncoder_, 1);
     setIntegerParam(pC_->motorStatusGainSupport_, 1);
-    setDoubleParam(pC_->motorPGain_, DEFAULT_PID_KP);
-    setDoubleParam(pC_->motorIGain_, DEFAULT_PID_KI);
-    setDoubleParam(pC_->motorDGain_, DEFAULT_PID_KD);
-    setIntegerParam(pC_->maxStepsId_, DEFAULT_MAX_STEPS);
-    setDoubleParam(pC_->moveTimeoutId_, DEFAULT_MOVE_TIMEOUT);
-    setDoubleParam(pC_->scannerScaleId_, 0.0);
 
     callParamCallbacks();
 }

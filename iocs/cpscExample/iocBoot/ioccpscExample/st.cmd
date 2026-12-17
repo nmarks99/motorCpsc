@@ -7,6 +7,8 @@ ioccpscExampleLinux_registerRecordDeviceDriver(pdbbase)
 epicsEnvSet("IOCSH_PS1", "$(IOC)>")
 epicsEnvSet("PREFIX", "cpscExample:")
 
+# < autosave.iocsh
+
 # Connect to device
 epicsEnvSet("CPSC_PORT", "CPSC1")
 drvAsynIPPortConfigure("$(CPSC_PORT)_ETH", "164.54.104.173:2000")
@@ -42,6 +44,11 @@ dbLoadTemplate("cpsc.substitutions", "P=$(PREFIX),CPSC_PORT=$(CPSC_PORT)")
 ###############################################################################
 iocInit
 ###############################################################################
+
+# Need NTM=0
+dbpf "$(PREFIX)m1.NTM" 0
+dbpf "$(PREFIX)m2.NTM" 0
+dbpf "$(PREFIX)m3.NTM" 0
 
 # print the time our boot was finished
 date

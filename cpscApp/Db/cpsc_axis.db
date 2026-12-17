@@ -99,18 +99,10 @@ record(bo, "$(P)$(M):CalibrateSDC") {
     field(OUT, "@asyn($(PORT),$(ADDR),$(TIMEOUT=1))CALIBRATE_SDC")
 }
 
-record(ai, "$(P)$(M):ScannerScale") {
+record(ao, "$(P)$(M):ScannerScale") {
     field(DTYP, "asynFloat64")
     field(PREC, 3)
-    field(SCAN, "I/O Intr")
-    field(INP, "@asyn($(PORT),$(ADDR),$(TIMEOUT=1))SCANNER_SCALE")
+    field(OUT, "@asyn($(PORT),$(ADDR),$(TIMEOUT=1))SCANNER_SCALE")
     field(EGU, "nm/count")
+    info("asyn:READBACK", "1")
 }
-
-# TODO:
-# record(ao, "$(P)$(M):ScannerScale") {
-    # field(DTYP, "asynFloat64")
-    # field(PREC, 3)
-    # field(OUT, "@asyn($(PORT),$(ADDR),$(TIMEOUT=1))SCANNER_SCALE")
-    # field(EGU, "nm/count")
-# }

@@ -2,5 +2,6 @@ record(longout, "$(P)CPSC:Temperature") {
     field(DTYP, "asynInt32")
     field(PINI, "YES")
     field(VAL, 293)
+    field(EGU, "K")
     field(OUT, "@asyn($(PORT),$(ADDR=0),$(TIMEOUT=1))TEMPERATURE")
 }

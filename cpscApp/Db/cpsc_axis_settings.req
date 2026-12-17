@@ -9,3 +9,4 @@ $(P)$(M):MoveTimeout.VAL
 $(P)$(M):Kp.VAL
 $(P)$(M):Ki.VAL
 $(P)$(M):Kd.VAL
+$(P)$(M):ScannerScale.VAL
